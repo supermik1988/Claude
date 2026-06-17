@@ -3,548 +3,583 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Home Animation</title>
+<title>Logo Animation</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-
-  body {
-    background: #07070c;
-    overflow: hidden;
-    cursor: none;
-  }
-
-  #canvas-container {
-    position: fixed;
-    inset: 0;
-  }
-
+  body { background: #000; overflow: hidden; cursor: none; }
   canvas { display: block; }
 
-  .cursor-dot {
+  #ui {
     position: fixed;
-    width: 5px; height: 5px;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    z-index: 100;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  body:hover #ui { opacity: 1; }
+
+  #ui button {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.7);
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    font-size: 0.6rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 6px 14px;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  #ui button:hover,
+  #ui button.active {
+    background: rgba(255,255,255,0.18);
+    border-color: rgba(255,255,255,0.6);
+    color: #fff;
+  }
+
+  #mode-label {
+    position: fixed;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    font-size: 0.55rem;
+    letter-spacing: 0.4em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.2);
+    z-index: 100;
+    pointer-events: none;
+    transition: opacity 0.5s;
+  }
+
+  #cursor-dot {
+    position: fixed;
+    width: 4px; height: 4px;
     background: #fff;
     border-radius: 50%;
     pointer-events: none;
     z-index: 9999;
-    transform: translate(-50%, -50%);
+    transform: translate(-50%,-50%);
     mix-blend-mode: difference;
-    transition: transform 0.05s;
   }
-
-  .cursor-ring {
+  #cursor-ring {
     position: fixed;
-    width: 36px; height: 36px;
+    width: 32px; height: 32px;
     border: 1px solid rgba(255,255,255,0.5);
     border-radius: 50%;
     pointer-events: none;
     z-index: 9998;
-    transform: translate(-50%, -50%);
-    mix-blend-mode: difference;
-    transition: width 0.2s, height 0.2s, border-color 0.2s;
+    transform: translate(-50%,-50%);
+    transition: width 0.15s, height 0.15s;
   }
+  #cursor-ring.active { width: 56px; height: 56px; border-color: #fff; }
 
-  .cursor-ring.hover {
-    width: 60px; height: 60px;
-    border-color: rgba(160,100,255,0.8);
-  }
-
-  /* Testo hero sopra il canvas */
-  .hero-text {
-    position: fixed;
-    bottom: 60px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 10;
-    text-align: center;
+  /* SVG logo sorgente — nascosto */
+  #logo-source {
+    position: absolute;
+    visibility: hidden;
     pointer-events: none;
-  }
-
-  .hero-text p {
-    font-family: 'Helvetica Neue', Arial, sans-serif;
-    font-size: clamp(0.65rem, 1.2vw, 0.9rem);
-    font-weight: 300;
-    letter-spacing: 0.35em;
-    text-transform: uppercase;
-    color: rgba(255,255,255,0.3);
-  }
-
-  .hint {
-    position: fixed;
-    top: 30px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 10;
-    font-family: 'Helvetica Neue', Arial, sans-serif;
-    font-size: 0.65rem;
-    letter-spacing: 0.3em;
-    text-transform: uppercase;
-    color: rgba(255,255,255,0.18);
-    pointer-events: none;
-    animation: fadeHint 4s ease 2s forwards;
-    opacity: 0;
-  }
-
-  @keyframes fadeHint {
-    0%   { opacity: 0; }
-    20%  { opacity: 1; }
-    80%  { opacity: 1; }
-    100% { opacity: 0; }
   }
 </style>
 </head>
 <body>
 
-<div id="canvas-container">
-  <canvas id="mainCanvas"></canvas>
+<div id="cursor-dot"></div>
+<div id="cursor-ring"></div>
+<div id="mode-label">Modalità 1 — Breathing</div>
+
+<div id="ui">
+  <button class="active" onclick="setMode(1)">1 · Breathing</button>
+  <button onclick="setMode(2)">2 · Explosion</button>
+  <button onclick="setMode(3)">3 · Wind Flow</button>
+  <button onclick="setMode(4)">4 · Rotation 3D</button>
+  <button onclick="toggleGlow()">B · Glow</button>
+  <button onclick="resetParticles()">R · Reset</button>
 </div>
 
-<div class="cursor-dot"  id="cursorDot"></div>
-<div class="cursor-ring" id="cursorRing"></div>
-
-<div class="hint">Muovi il mouse per interagire</div>
-
-<div class="hero-text">
-  <p>Il tuo studio · La tua visione</p>
-</div>
-
-<!-- SVG logo usato come sorgente pixel (nascosto) -->
-<svg id="logoSVG" xmlns="http://www.w3.org/2000/svg"
-     viewBox="0 0 400 700"
-     style="position:absolute;visibility:hidden;pointer-events:none;"
-     width="400" height="700">
-  <!-- Bobina (cerchio esterno) -->
-  <circle cx="200" cy="200" r="190" fill="#fff"/>
-  <!-- Fori bobina -->
-  <circle cx="200" cy="80"  r="52"  fill="#07070c"/>
-  <circle cx="80"  cy="230" r="52"  fill="#07070c"/>
-  <circle cx="320" cy="230" r="52"  fill="#07070c"/>
-  <circle cx="200" cy="320" r="68"  fill="#07070c"/>
+<!-- Logo SVG sorgente pixel -->
+<svg id="logo-source" xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 500 800" width="500" height="800">
+  <!-- Sfondo nero (richiesto dal sistema particelle) -->
+  <rect width="500" height="800" fill="#000"/>
+  <!-- Bobina — cerchio esterno bianco -->
+  <circle cx="250" cy="220" r="200" fill="#fff"/>
+  <!-- Fori bobina — neri -->
+  <circle cx="250" cy="88"  r="56"  fill="#000"/>
+  <circle cx="100" cy="265" r="56"  fill="#000"/>
+  <circle cx="400" cy="265" r="56"  fill="#000"/>
+  <circle cx="250" cy="350" r="70"  fill="#000"/>
   <!-- Hub centrale -->
-  <circle cx="200" cy="200" r="22"  fill="#07070c"/>
-  <!-- Raggi della bobina -->
-  <line x1="200" y1="200" x2="200" y2="28"  stroke="#07070c" stroke-width="18"/>
-  <line x1="200" y1="200" x2="28"  y2="230" stroke="#07070c" stroke-width="18"/>
-  <line x1="200" y1="200" x2="372" y2="230" stroke="#07070c" stroke-width="18"/>
-  <line x1="200" y1="200" x2="200" y2="390" stroke="#07070c" stroke-width="18"/>
+  <circle cx="250" cy="220" r="24"  fill="#000"/>
+  <!-- Raggi -->
+  <line x1="250" y1="220" x2="250" y2="32"  stroke="#000" stroke-width="20"/>
+  <line x1="250" y1="220" x2="33"  y2="265" stroke="#000" stroke-width="20"/>
+  <line x1="250" y1="220" x2="467" y2="265" stroke="#000" stroke-width="20"/>
+  <line x1="250" y1="220" x2="250" y2="422" stroke="#000" stroke-width="20"/>
   <!-- Funi mongolfiera -->
-  <line x1="130" y1="385" x2="110" y2="520" stroke="#fff" stroke-width="8"/>
-  <line x1="200" y1="390" x2="200" y2="520" stroke="#fff" stroke-width="8"/>
-  <line x1="270" y1="385" x2="290" y2="520" stroke="#fff" stroke-width="8"/>
+  <line x1="160" y1="415" x2="130" y2="555" stroke="#fff" stroke-width="9"/>
+  <line x1="250" y1="420" x2="250" y2="555" stroke="#fff" stroke-width="9"/>
+  <line x1="340" y1="415" x2="370" y2="555" stroke="#fff" stroke-width="9"/>
   <!-- Cestino -->
-  <rect x="90"  y="520" width="220" height="110" rx="8" fill="#fff"/>
-  <rect x="115" y="540" width="50"  height="60"  rx="4" fill="#07070c"/>
+  <rect x="105" y="555" width="290" height="120" rx="6" fill="#fff"/>
+  <rect x="130" y="575" width="60"  height="70"  rx="4" fill="#000"/>
   <!-- Silhouette cameraman -->
-  <!-- corpo -->
-  <rect x="215" y="500" width="55" height="75" rx="6" fill="#fff"/>
-  <!-- testa -->
-  <circle cx="242" cy="488" r="22" fill="#fff"/>
-  <!-- fotocamera -->
-  <rect x="260" y="510" width="55" height="30" rx="4" fill="#fff"/>
-  <rect x="310" y="515" width="20" height="20" rx="2" fill="#07070c"/>
+  <rect x="230" y="532" width="60" height="80" rx="6" fill="#fff"/>
+  <circle cx="260" cy="518" r="24" fill="#fff"/>
+  <!-- Fotocamera -->
+  <rect x="278" y="546" width="62" height="32" rx="4" fill="#fff"/>
+  <circle cx="280" cy="562" r="10" fill="#000"/>
 </svg>
 
+<!-- p5.js CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+
 <script>
-(function () {
-  'use strict';
+/* ═══════════════════════════════════════════════════
+   CONFIG
+═══════════════════════════════════════════════════ */
+const CFG = {
+  sampling:        3,
+  attractStrength: 0.055,
+  repulseRadius:   95,
+  repulseStrength: 5.5,
+  noiseScale:      0.003,
+  noiseTimeSpd:    0.4,
+  explodeForce:    10.0,
+  dampening:       0.97,
+  glowAlpha:       110,
+  focalLength:     900,
+};
 
-  /* ── Canvas setup ── */
-  const canvas = document.getElementById('mainCanvas');
-  const ctx    = canvas.getContext('2d');
-  const dot    = document.getElementById('cursorDot');
-  const ring   = document.getElementById('cursorRing');
+/* ═══════════════════════════════════════════════════
+   STATO GLOBALE
+═══════════════════════════════════════════════════ */
+let particles = [];
+let mode = 1, prevMode = 1;
+let transProgress = 1;          // 0→1 in 60 frame
+let glowEnabled = true;
+let paused = false;
+let globalSizeMult = 1.0;
+let rotY = 0, rotX = 0;
+let spinVel = 0;
+let autoSpin = false;
+let logoLoaded = false;
+let pgMain, pgBlur;
 
-  let W, H;
-  function resize() {
-    W = canvas.width  = window.innerWidth;
-    H = canvas.height = window.innerHeight;
-  }
-  resize();
+const LABELS = {
+  1: 'Modalità 1 — Breathing',
+  2: 'Modalità 2 — Explosion / Ricomposizione',
+  3: 'Modalità 3 — Wind Flow',
+  4: 'Modalità 4 — Rotazione 3D',
+};
 
-  /* ── Mouse ── */
-  const mouse = { x: -999, y: -999, vx: 0, vy: 0, px: 0, py: 0, down: false };
+/* ═══════════════════════════════════════════════════
+   CURSORE CUSTOM
+═══════════════════════════════════════════════════ */
+const cdot  = document.getElementById('cursor-dot');
+const cring = document.getElementById('cursor-ring');
+document.addEventListener('mousemove', e => {
+  cdot.style.left  = e.clientX + 'px';
+  cdot.style.top   = e.clientY + 'px';
+  cring.style.left = e.clientX + 'px';
+  cring.style.top  = e.clientY + 'px';
+});
+document.addEventListener('mousedown', () => cring.classList.add('active'));
+document.addEventListener('mouseup',   () => cring.classList.remove('active'));
 
-  window.addEventListener('mousemove', e => {
-    mouse.vx = e.clientX - mouse.px;
-    mouse.vy = e.clientY - mouse.py;
-    mouse.px = mouse.x;
-    mouse.py = mouse.y;
-    mouse.x  = e.clientX;
-    mouse.y  = e.clientY;
-    dot.style.left  = e.clientX + 'px';
-    dot.style.top   = e.clientY + 'px';
-    ring.style.left = e.clientX + 'px';
-    ring.style.top  = e.clientY + 'px';
+/* ═══════════════════════════════════════════════════
+   UI HELPERS
+═══════════════════════════════════════════════════ */
+function setMode(m) {
+  if (m === mode) return;
+  prevMode      = mode;
+  mode          = m;
+  transProgress = 0;
+  document.getElementById('mode-label').textContent = LABELS[m];
+  document.querySelectorAll('#ui button').forEach((b, i) => {
+    b.classList.toggle('active', i === m - 1);
   });
+}
+function toggleGlow() {
+  glowEnabled = !glowEnabled;
+  const btn = document.querySelectorAll('#ui button')[4];
+  btn.classList.toggle('active', glowEnabled);
+}
+function resetParticles() {
+  for (const p of particles) {
+    p.pos.x = random(width);
+    p.pos.y = random(height);
+    p.vel.set(0, 0);
+    p.acc.set(0, 0);
+  }
+}
 
-  window.addEventListener('mousedown', () => { mouse.down = true;  ring.classList.add('hover'); });
-  window.addEventListener('mouseup',   () => { mouse.down = false; ring.classList.remove('hover'); });
+/* ═══════════════════════════════════════════════════
+   CLASSE PARTICLE
+═══════════════════════════════════════════════════ */
+class Particle {
+  constructor(tx, ty, brightness) {
+    this.target = createVector(tx, ty);
+    this.pos    = createVector(random(width), random(height));
+    this.vel    = createVector(0, 0);
+    this.acc    = createVector(0, 0);
+    this.size   = map(brightness, 50, 255, 1.0, 6.5) * globalSizeMult;
+    this.baseSize = map(brightness, 50, 255, 1.0, 6.5);
+    this.alpha  = 200;
+    this.phase  = random(TWO_PI);
+    // 3D
+    this.z3D    = random(-250, 250);
+    this.screenX = tx;
+    this.screenY = ty;
+    this.screenS = this.baseSize;
+  }
 
-  /* ── Palette ── */
-  const PALETTE = [
-    [140, 80,  255],
-    [60,  160, 255],
-    [200, 80,  255],
-    [40,  200, 180],
-    [255, 100, 160],
-  ];
+  applyForce(f) { this.acc.add(f); }
 
-  /* ══════════════════════════════════════════
-     SISTEMA PARTICELLE — LOGO FORMATION
-  ══════════════════════════════════════════ */
-  let logoPoints = [];   // punti target estratti dal logo
-  let particles  = [];
-  const SCATTER_RADIUS = 160;
-  const ATTRACTION     = 0.06;
-  const FRICTION       = 0.88;
-  const MOUSE_REPEL    = 120;
+  /* ── Modalità 1: Breathing ── */
+  updateBreathing(t) {
+    const tx = this.target.x + sin(t * 1.2 + this.phase) * 2.5;
+    const ty = this.target.y + cos(t * 0.9 + this.phase) * 2.5;
+    const attract = createVector(tx - this.pos.x, ty - this.pos.y);
+    attract.mult(CFG.attractStrength);
+    this.applyForce(attract);
 
-  /* Campiona pixel bianchi dall'SVG del logo */
-  function sampleLogoPixels() {
-    const svg    = document.getElementById('logoSVG');
-    const svgW   = 400, svgH = 700;
-    const step   = 5; // campiona 1 pixel ogni N
+    // Repulsione mouse
+    const d = dist(this.pos.x, this.pos.y, mouseX, mouseY);
+    if (d < CFG.repulseRadius) {
+      const f = p5.Vector.sub(this.pos, createVector(mouseX, mouseY));
+      f.normalize();
+      f.mult((CFG.repulseRadius - d) * 0.4);
+      this.applyForce(f);
+    }
+    this.alpha = map(sin(t * 1.5 + this.phase), -1, 1, 180, 255);
+  }
 
-    // Disegna SVG su canvas offscreen
+  /* ── Modalità 2: Explosion ── */
+  updateExplosion() {
+    // Attrazione verso target
+    const home = p5.Vector.sub(this.target, this.pos);
+    home.mult(0.04 + this.baseSize * 0.002);
+    this.applyForce(home);
+    this.vel.mult(0.88);
+
+    const d = dist(this.pos.x, this.pos.y, this.target.x, this.target.y);
+    this.alpha = map(d, 0, 300, 255, 60);
+  }
+
+  explode(mx, my) {
+    const f = p5.Vector.sub(this.pos, createVector(mx, my));
+    const d = f.mag();
+    const strength = map(d, 0, 300, 12.0, 0.5);
+    f.normalize().mult(strength);
+    this.vel.add(f);
+    this.vel.mult(random(0.95, 0.99));
+  }
+
+  attract(mx, my) {
+    const f = p5.Vector.sub(createVector(mx, my), this.pos);
+    f.mult(0.04);
+    this.applyForce(f);
+  }
+
+  /* ── Modalità 3: Flow ── */
+  updateFlow(t) {
+    const angle = noise(this.pos.x * CFG.noiseScale,
+                        this.pos.y * CFG.noiseScale,
+                        t * CFG.noiseTimeSpd) * TWO_PI * 2.5;
+    const flow  = p5.Vector.fromAngle(angle);
+    flow.mult(0.6);
+    this.applyForce(flow);
+    this.vel.limit(3.5);
+    this.vel.mult(0.98);
+
+    const d = dist(this.pos.x, this.pos.y, this.target.x, this.target.y);
+    if (d < 35) {
+      const snap = p5.Vector.sub(this.target, this.pos);
+      snap.mult(0.08);
+      this.applyForce(snap);
+      this.vel.mult(0.85);
+    }
+
+    // Vortice mouse
+    const md = dist(this.pos.x, this.pos.y, mouseX, mouseY);
+    if (md < 180) {
+      const va = atan2(this.pos.y - mouseY, this.pos.x - mouseX) + HALF_PI;
+      const vortex = p5.Vector.fromAngle(va);
+      vortex.mult(map(md, 0, 180, 2.5, 0) * 0.3);
+      this.applyForce(vortex);
+    }
+
+    // Wrap bordi
+    if (this.pos.x < -50) this.pos.x = width + 50;
+    if (this.pos.x > width  + 50) this.pos.x = -50;
+    if (this.pos.y < -50) this.pos.y = height + 50;
+    if (this.pos.y > height + 50) this.pos.y = -50;
+
+    this.alpha = 200;
+  }
+
+  /* ── Modalità 4: 3D Rotation ── */
+  update3D(ry, rx) {
+    const cosY = cos(ry), sinY = sin(ry);
+    const cosX = cos(rx), sinX = sin(rx);
+    const x0   = this.target.x - width / 2;
+    const y0   = this.target.y - height / 2;
+    const z0   = this.z3D;
+
+    // Asse Y
+    const rx1 = x0 * cosY - z0 * sinY;
+    const rz1 = x0 * sinY + z0 * cosY;
+    // Asse X
+    const ry1 = y0 * cosX - rz1 * sinX;
+    const rz2 = y0 * sinX + rz1 * cosX;
+
+    const scale = CFG.focalLength / (CFG.focalLength + rz2);
+    this.screenX = width  / 2 + rx1 * scale;
+    this.screenY = height / 2 + ry1 * scale;
+    this.screenS = this.baseSize * scale * globalSizeMult;
+    this.alpha   = map(rz2, -250, 250, 80, 255);
+  }
+
+  /* ── Physics step ── */
+  step() {
+    this.vel.add(this.acc);
+    this.vel.mult(CFG.dampening);
+    this.vel.limit(8);
+    this.pos.add(this.vel);
+    this.acc.mult(0);
+  }
+
+  /* ── Draw ── */
+  draw(pg) {
+    const s  = this.size * globalSizeMult;
+    const x  = (mode === 4) ? this.screenX : this.pos.x;
+    const y  = (mode === 4) ? this.screenY : this.pos.y;
+    const sz = (mode === 4) ? max(0.5, this.screenS) : max(0.5, s);
+
+    pg.noStroke();
+    pg.fill(255, this.alpha);
+    pg.ellipse(x, y, sz, sz);
+  }
+
+  /* ── Highlight prossimità ── */
+  drawHighlight(pg, nearest) {
+    if (this !== nearest) return;
+    const x = (mode === 4) ? this.screenX : this.pos.x;
+    const y = (mode === 4) ? this.screenY : this.pos.y;
+    pg.noStroke();
+    pg.fill(255, 40);
+    pg.ellipse(x, y, this.baseSize * 6, this.baseSize * 6);
+    pg.fill(255, 255);
+    pg.ellipse(x, y, this.baseSize * 3, this.baseSize * 3);
+  }
+}
+
+/* ═══════════════════════════════════════════════════
+   CAMPIONA LOGO DA SVG
+═══════════════════════════════════════════════════ */
+function sampleLogo(callback) {
+  const svg  = document.getElementById('logo-source');
+  const svgW = 500, svgH = 800;
+  const xml  = new XMLSerializer().serializeToString(svg);
+  const blob = new Blob([xml], { type: 'image/svg+xml' });
+  const url  = URL.createObjectURL(blob);
+  const img  = new Image();
+
+  img.onload = function () {
     const off    = document.createElement('canvas');
     off.width    = svgW;
     off.height   = svgH;
-    const offCtx = off.getContext('2d');
+    const oc     = off.getContext('2d');
+    oc.drawImage(img, 0, 0);
+    URL.revokeObjectURL(url);
 
-    const xml    = new XMLSerializer().serializeToString(svg);
-    const blob   = new Blob([xml], { type: 'image/svg+xml' });
-    const url    = URL.createObjectURL(blob);
-    const img    = new Image();
+    const data   = oc.getImageData(0, 0, svgW, svgH).data;
+    const step   = CFG.sampling;
+    const scale  = min(width * 0.6 / svgW, height * 0.82 / svgH);
+    const ox     = (width  - svgW * scale) / 2;
+    const oy     = (height - svgH * scale) / 2;
+    const pts    = [];
 
-    img.onload = function () {
-      offCtx.drawImage(img, 0, 0, svgW, svgH);
-      URL.revokeObjectURL(url);
-
-      const data = offCtx.getImageData(0, 0, svgW, svgH).data;
-      logoPoints = [];
-
-      for (let y = 0; y < svgH; y += step) {
-        for (let x = 0; x < svgW; x += step) {
-          const i = (y * svgW + x) * 4;
-          const r = data[i], g = data[i+1], b = data[i+2], a = data[i+3];
-          // pixel bianco (logo)
-          if (a > 128 && r > 200 && g > 200 && b > 200) {
-            logoPoints.push({ x, y });
-          }
+    for (let y = 0; y < svgH; y += step) {
+      for (let x = 0; x < svgW; x += step) {
+        const i = (y * svgW + x) * 4;
+        const r = data[i], g = data[i+1], b = data[i+2], a = data[i+3];
+        const bright = (r * 0.299 + g * 0.587 + b * 0.114);
+        if (a > 128 && bright > 50) {
+          pts.push({
+            tx: ox + x * scale,
+            ty: oy + y * scale,
+            br: bright,
+          });
         }
       }
-
-      initParticles();
-    };
-    img.src = url;
-  }
-
-  function logoToScreen(pt) {
-    /* Scala e centra il logo sullo schermo */
-    const svgW = 400, svgH = 700;
-    const scale = Math.min(W * 0.55 / svgW, H * 0.82 / svgH);
-    const ox = (W - svgW * scale) / 2;
-    const oy = (H - svgH * scale) / 2;
-    return {
-      x: ox + pt.x * scale,
-      y: oy + pt.y * scale,
-    };
-  }
-
-  function initParticles() {
-    particles = [];
-    const max = Math.min(logoPoints.length, 1800);
-    const step = Math.ceil(logoPoints.length / max);
-
-    for (let i = 0; i < logoPoints.length; i += step) {
-      const target = logoToScreen(logoPoints[i]);
-      const ci     = Math.floor(Math.random() * PALETTE.length);
-      const [r, g, b] = PALETTE[ci];
-      particles.push({
-        x:   target.x + (Math.random() - 0.5) * W,
-        y:   target.y + (Math.random() - 0.5) * H,
-        vx:  0, vy: 0,
-        tx:  target.x,
-        ty:  target.y,
-        origPt: logoPoints[i],
-        r: 0.8 + Math.random() * 1.4,
-        cr: r, cg: g, cb: b,
-        alpha: 0.7 + Math.random() * 0.3,
-        formed: false,
-        delay: Math.random() * 60,
-        age: 0,
-      });
     }
-  }
+    callback(pts);
+  };
+  img.src = url;
+}
 
-  function updateParticles() {
-    for (const p of particles) {
-      p.age++;
-      if (p.age < p.delay) continue;
+/* ═══════════════════════════════════════════════════
+   p5.js SKETCH
+═══════════════════════════════════════════════════ */
+let t = 0;
+let nearestParticle = null;
 
-      // Ricalcola target (dipende da W/H che può cambiare)
-      const t = logoToScreen(p.origPt);
-      p.tx = t.x;
-      p.ty = t.y;
+function setup() {
+  const cnv = createCanvas(windowWidth, windowHeight);
+  cnv.parent(document.body);
+  cnv.style('display', 'block');
 
-      /* Attrazione verso target */
-      const dx = p.tx - p.x;
-      const dy = p.ty - p.y;
+  pgMain = createGraphics(width, height);
+  pgBlur = createGraphics(width, height);
+  pgMain.pixelDensity(1);
+  pgBlur.pixelDensity(1);
 
-      /* Repulsione mouse */
-      const mx  = p.x - mouse.x;
-      const my  = p.y - mouse.y;
-      const md  = Math.sqrt(mx * mx + my * my);
-
-      let ax = dx * ATTRACTION;
-      let ay = dy * ATTRACTION;
-
-      if (md < MOUSE_REPEL) {
-        const f = (MOUSE_REPEL - md) / MOUSE_REPEL;
-        const force = mouse.down ? 5 : 2.5;
-        ax += (mx / (md + 1)) * f * force;
-        ay += (my / (md + 1)) * f * force;
-      }
-
-      p.vx = (p.vx + ax) * FRICTION;
-      p.vy = (p.vy + ay) * FRICTION;
-      p.x += p.vx;
-      p.y += p.vy;
-
-      const distToTarget = Math.sqrt(dx*dx + dy*dy);
-      p.formed = distToTarget < 8;
-    }
-  }
-
-  function drawParticles() {
-    for (const p of particles) {
-      if (p.age < p.delay) continue;
-
-      const speed = Math.sqrt(p.vx*p.vx + p.vy*p.vy);
-      const bright = Math.min(1, speed / 3);
-      const r = Math.round(p.cr + (255 - p.cr) * bright * 0.4);
-      const g = Math.round(p.cg + (255 - p.cg) * bright * 0.4);
-      const b = Math.round(p.cb + (255 - p.cb) * bright * 0.4);
-      const size = p.r * (1 + speed * 0.15);
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${r},${g},${b},${p.alpha})`;
-      ctx.fill();
-
-      // Alone per particelle veloci
-      if (speed > 1.5) {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, size * 3, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${r},${g},${b},0.04)`;
-        ctx.fill();
-      }
-    }
-  }
-
-  /* ══════════════════════════════════════════
-     LAYER — CAMPO VETTORIALE (sfondo)
-  ══════════════════════════════════════════ */
-  const FLOW = { t: 0, particles: [], N: 200 };
-
-  function flowInit() {
-    FLOW.particles = [];
-    for (let i = 0; i < FLOW.N; i++) {
-      const ci = Math.floor(Math.random() * PALETTE.length);
-      const [r, g, b] = PALETTE[ci];
-      FLOW.particles.push({
-        x: Math.random() * W,
-        y: Math.random() * H,
-        vx: 0, vy: 0,
-        speed: 0.5 + Math.random() * 0.8,
-        color: [r, g, b],
-        size: 0.4 + Math.random() * 0.8,
-        age: Math.random() * 300,
-        maxAge: 200 + Math.random() * 300,
-        history: [],
-      });
-    }
-  }
-
-  function flowUpdate() {
-    FLOW.t += 0.002;
-    for (const p of FLOW.particles) {
-      const nx = p.x / W;
-      const ny = p.y / H;
-      const angle = Math.sin(nx * 3 + FLOW.t) * Math.cos(ny * 3 + FLOW.t * 0.6) * Math.PI * 2;
-
-      // Leggera influenza mouse
-      const mdx = p.x - mouse.x;
-      const mdy = p.y - mouse.y;
-      const md  = Math.sqrt(mdx*mdx + mdy*mdy);
-      const ma  = md < 200 ? Math.atan2(mdy, mdx) * ((200-md)/200) * 0.3 : 0;
-
-      p.vx = p.vx * 0.96 + Math.cos(angle + ma) * p.speed * 0.04;
-      p.vy = p.vy * 0.96 + Math.sin(angle + ma) * p.speed * 0.04;
-
-      p.history.push({ x: p.x, y: p.y });
-      if (p.history.length > 18) p.history.shift();
-
-      p.x += p.vx;
-      p.y += p.vy;
-      p.age++;
-
-      if (p.age > p.maxAge || p.x < -20 || p.x > W+20 || p.y < -20 || p.y > H+20) {
-        p.x = Math.random() * W;
-        p.y = Math.random() * H;
-        p.vx = p.vy = 0;
-        p.age = 0;
-        p.history = [];
-      }
-    }
-  }
-
-  function flowDraw() {
-    for (const p of FLOW.particles) {
-      if (p.history.length < 2) continue;
-      const life = Math.sin((p.age / p.maxAge) * Math.PI);
-      const [r, g, b] = p.color;
-      ctx.beginPath();
-      ctx.moveTo(p.history[0].x, p.history[0].y);
-      for (let i = 1; i < p.history.length; i++) ctx.lineTo(p.history[i].x, p.history[i].y);
-      ctx.strokeStyle = `rgba(${r},${g},${b},${life * 0.18})`;
-      ctx.lineWidth   = p.size * life;
-      ctx.lineCap     = 'round';
-      ctx.stroke();
-    }
-  }
-
-  /* ══════════════════════════════════════════
-     LAYER — FORME GEOMETRICHE (sfondo)
-  ══════════════════════════════════════════ */
-  const GEO = { shapes: [], t: 0 };
-
-  function geoInit() {
-    GEO.shapes = [];
-    for (let i = 0; i < 6; i++) {
-      const sides = 3 + Math.floor(Math.random() * 4);
-      const [r, g, b] = PALETTE[i % PALETTE.length];
-      GEO.shapes.push({
-        cx: W * 0.15 + Math.random() * W * 0.7,
-        cy: H * 0.15 + Math.random() * H * 0.7,
-        orbitR: 50 + Math.random() * 100,
-        orbitSpd: (0.002 + Math.random() * 0.003) * (Math.random()>.5?1:-1),
-        orbitA: Math.random() * Math.PI * 2,
-        size: 25 + Math.random() * 45,
-        sides,
-        rotA: Math.random() * Math.PI * 2,
-        rotSpd: (0.004 + Math.random() * 0.008) * (Math.random()>.5?1:-1),
-        r, g, b,
-        phase: Math.random() * Math.PI * 2,
-      });
-    }
-  }
-
-  function geoUpdate() {
-    GEO.t += 0.008;
-    for (const s of GEO.shapes) {
-      s.orbitA += s.orbitSpd;
-      s.rotA   += s.rotSpd;
-      s.cx += (W/2 - s.cx) * 0.00008;
-      s.cy += (H/2 - s.cy) * 0.00008;
-    }
-  }
-
-  function polygon(x, y, size, sides, rot) {
-    ctx.beginPath();
-    for (let i = 0; i <= sides; i++) {
-      const a  = (i/sides) * Math.PI*2 + rot;
-      const px = x + Math.cos(a)*size;
-      const py = y + Math.sin(a)*size;
-      i===0 ? ctx.moveTo(px,py) : ctx.lineTo(px,py);
-    }
-    ctx.closePath();
-  }
-
-  function geoDraw() {
-    for (const s of GEO.shapes) {
-      const x = s.cx + Math.cos(s.orbitA)*s.orbitR;
-      const y = s.cy + Math.sin(s.orbitA)*s.orbitR;
-      const pulse = 1 + Math.sin(GEO.t*2 + s.phase) * 0.08;
-
-      ctx.save();
-      ctx.filter = 'blur(10px)';
-      polygon(x, y, s.size*pulse*1.8, s.sides, s.rotA);
-      ctx.fillStyle = `rgba(${s.r},${s.g},${s.b},0.04)`;
-      ctx.fill();
-      ctx.filter = 'none';
-      ctx.restore();
-
-      polygon(x, y, s.size*pulse, s.sides, s.rotA);
-      ctx.strokeStyle = `rgba(${s.r},${s.g},${s.b},0.25)`;
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-    }
-  }
-
-  /* ── Mouse glow ── */
-  function drawMouseGlow() {
-    if (mouse.x < 0) return;
-    const spd = Math.sqrt(mouse.vx*mouse.vx + mouse.vy*mouse.vy);
-    const rad = 90 + spd * 4;
-    const g   = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, rad);
-    g.addColorStop(0, mouse.down ? 'rgba(200,100,255,0.12)' : 'rgba(120,80,255,0.08)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.beginPath();
-    ctx.arc(mouse.x, mouse.y, rad, 0, Math.PI*2);
-    ctx.fillStyle = g;
-    ctx.fill();
-  }
-
-  /* ── Init all ── */
-  function initAll() {
-    flowInit();
-    geoInit();
-  }
-
-  window.addEventListener('resize', () => {
-    resize();
-    initAll();
-    // Ricalcola posizioni target particelle
-    for (const p of particles) {
-      const t = logoToScreen(p.origPt);
-      p.tx = t.x;
-      p.ty = t.y;
-    }
+  // Carica logo
+  sampleLogo(pts => {
+    particles = pts.map(p => new Particle(p.tx, p.ty, p.br));
+    logoLoaded = true;
+    console.log(`Particelle create: ${particles.length}`);
   });
+}
 
-  initAll();
-  sampleLogoPixels(); // avvia campionamento asincrono del logo
+function draw() {
+  if (paused) return;
 
-  /* ── Render loop ── */
-  let frame = 0;
-  function render() {
-    frame++;
+  background(0);
 
-    ctx.fillStyle = 'rgba(7,7,12,0.20)';
-    ctx.fillRect(0, 0, W, H);
-
-    // Geometrie di sfondo
-    geoDraw();
-    geoUpdate();
-
-    // Campo vettoriale
-    flowDraw();
-    flowUpdate();
-
-    // Glow mouse
-    drawMouseGlow();
-
-    // Logo particelle (layer principale)
-    drawParticles();
-    updateParticles();
-
-    requestAnimationFrame(render);
+  if (!logoLoaded) {
+    fill(255, 80);
+    noStroke();
+    textSize(14);
+    textAlign(CENTER, CENTER);
+    text('Caricamento...', width/2, height/2);
+    return;
   }
 
-  render();
+  // Transizione modalità
+  if (transProgress < 1) transProgress = min(1, transProgress + 1/60);
 
-})();
+  // Trova particella più vicina al mouse
+  let minD = Infinity;
+  for (const p of particles) {
+    const px = (mode === 4) ? p.screenX : p.pos.x;
+    const py = (mode === 4) ? p.screenY : p.pos.y;
+    const d  = dist(px, py, mouseX, mouseY);
+    if (d < minD) { minD = d; nearestParticle = p; }
+  }
+
+  // Rotazione 3D auto
+  if (mode === 4) {
+    if (autoSpin) {
+      rotY += spinVel;
+      spinVel *= 0.99;
+      if (abs(spinVel) < 0.0001) { autoSpin = false; spinVel = 0; }
+    } else {
+      rotY = lerp(rotY, map(mouseX, 0, width,  -PI/4, PI/4), 0.05);
+      rotX = lerp(rotX, map(mouseY, 0, height, -PI/6, PI/6), 0.05);
+    }
+  }
+
+  // Update + draw su pgMain
+  pgMain.clear();
+  pgMain.background(0);
+
+  for (const p of particles) {
+    switch (mode) {
+      case 1: p.updateBreathing(t); p.step(); break;
+      case 2: p.updateExplosion();  p.step(); break;
+      case 3: p.updateFlow(t);      p.step(); break;
+      case 4: p.update3D(rotY, rotX); break;
+    }
+    p.draw(pgMain);
+    p.drawHighlight(pgMain, nearestParticle);
+  }
+
+  // Bloom / Glow
+  if (glowEnabled) {
+    pgBlur.clear();
+    pgBlur.image(pgMain, 0, 0);
+    pgBlur.filter(BLUR, 8);
+    pgMain.blendMode(ADD);
+    pgMain.tint(255, CFG.glowAlpha);
+    pgMain.image(pgBlur, 0, 0);
+    pgMain.tint(255, 255);
+    pgMain.blendMode(BLEND);
+  }
+
+  image(pgMain, 0, 0);
+  t += 0.016;
+}
+
+/* ── Input ── */
+function mousePressed() {
+  if (mode === 2) {
+    if (mouseButton === LEFT) {
+      for (const p of particles) p.explode(mouseX, mouseY);
+    } else if (mouseButton === RIGHT) {
+      // ricomposizione immediata → già gestita in updateExplosion
+    }
+  }
+  if (mode === 4) {
+    autoSpin  = true;
+    spinVel   = random(-0.04, 0.04);
+  }
+  return false;
+}
+
+function mouseDragged() {
+  if (mode === 2 && keyIsDown(SHIFT)) {
+    for (const p of particles) p.attract(mouseX, mouseY);
+  }
+  return false;
+}
+
+function mouseWheel(event) {
+  globalSizeMult = constrain(globalSizeMult + event.delta * 0.0005, 0.3, 3.0);
+  return false;
+}
+
+function keyPressed() {
+  if (key === '1') setMode(1);
+  if (key === '2') setMode(2);
+  if (key === '3') setMode(3);
+  if (key === '4') setMode(4);
+  if (key === ' ') paused = !paused;
+  if (key === 'r' || key === 'R') resetParticles();
+  if (key === 'b' || key === 'B') toggleGlow();
+  if (key === 'f' || key === 'F') {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  }
+  if (key === 's' || key === 'S') saveCanvas('logo-animation', 'png');
+  if (key === '+' || key === '=') {
+    globalSizeMult = constrain(globalSizeMult + 0.1, 0.3, 3.0);
+  }
+  if (key === '-') {
+    globalSizeMult = constrain(globalSizeMult - 0.1, 0.3, 3.0);
+  }
+  return false;
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  pgMain = createGraphics(width, height);
+  pgBlur = createGraphics(width, height);
+  pgMain.pixelDensity(1);
+  pgBlur.pixelDensity(1);
+  if (particles.length > 0) {
+    sampleLogo(pts => {
+      particles = pts.map(p => new Particle(p.tx, p.ty, p.br));
+    });
+  }
+}
 </script>
 </body>
 </html>
