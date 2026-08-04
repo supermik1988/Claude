@@ -1,0 +1,214 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import { CONFIG_DEFAULT, PIANO_DEFAULT } from '../lib/calcoli'
+import { MODULO_DEFAULT, getModulo } from '../lib/moduli'
+import { compatibile, matchingMassimo, riposiziona } from '../lib/matching'
+import { CHIAVE_STATO, leggiStato, nuovoId } from '../lib/storage'
+import type { ConfigLega, Giocatore, PianoRuolo, RuoloMantra, StatoApp } from '../lib/tipi'
+
+export interface DatiAcquisto {
+  nome: string
+  squadraSerieA?: string
+  ruoli: RuoloMantra[]
+  ruoloAddebito: RuoloMantra
+  prezzo: number
+}
+
+interface AzioniAsta {
+  aggiungiGiocatore: (dati: DatiAcquisto) => string
+  modificaGiocatore: (id: string, dati: DatiAcquisto) => void
+  eliminaGiocatore: (id: string) => void
+  annullaUltimo: () => Giocatore | null
+
+  setConfig: (config: ConfigLega) => void
+  setPiano: (piano: PianoRuolo[]) => void
+
+  cambiaModulo: (moduloId: string) => { inPanchina: Giocatore[] }
+  assegnaSlot: (slotId: string, giocatoreId: string | null) => void
+  liberaGiocatore: (giocatoreId: string) => void
+  schieraAutomaticamente: () => void
+  svuotaCampo: () => void
+
+  aggiungiNomeRecente: (nome: string) => void
+  importaStato: (stato: StatoApp) => void
+  resetAsta: () => void
+  resetTotale: () => void
+}
+
+export interface StoreAsta extends StatoApp, AzioniAsta {
+  nomiRecenti: string[]
+}
+
+const statoIniziale = (): StatoApp => ({
+  config: { ...CONFIG_DEFAULT },
+  piano: PIANO_DEFAULT.map((p) => ({ ...p })),
+  rosa: [],
+  astaAvviata: false,
+  moduloAttivo: MODULO_DEFAULT,
+  schieramento: {},
+})
+
+/** Rimuove dal campo i riferimenti a giocatori non più in rosa. */
+function pulisciSchieramento(
+  schieramento: Record<string, string | null>,
+  rosa: Giocatore[],
+): Record<string, string | null> {
+  const validi = new Set(rosa.map((g) => g.id))
+  const out: Record<string, string | null> = {}
+  for (const [slotId, gid] of Object.entries(schieramento)) {
+    out[slotId] = gid && validi.has(gid) ? gid : null
+  }
+  return out
+}
+
+export const useAstaStore = create<StoreAsta>()(
+  persist(
+    (set, get) => ({
+      ...statoIniziale(),
+      nomiRecenti: [],
+
+      aggiungiGiocatore: (dati) => {
+        const id = nuovoId()
+        const giocatore: Giocatore = {
+          id,
+          nome: dati.nome.trim(),
+          squadraSerieA: dati.squadraSerieA?.trim() || undefined,
+          ruoli: [...dati.ruoli],
+          ruoloAddebito: dati.ruoloAddebito,
+          prezzo: Math.round(dati.prezzo),
+          timestamp: Date.now(),
+        }
+        set((s) => ({ rosa: [...s.rosa, giocatore], astaAvviata: true }))
+        get().aggiungiNomeRecente(giocatore.nome)
+        return id
+      },
+
+      modificaGiocatore: (id, dati) =>
+        set((s) => {
+          const rosa = s.rosa.map((g) =>
+            g.id === id
+              ? {
+                  ...g,
+                  nome: dati.nome.trim(),
+                  squadraSerieA: dati.squadraSerieA?.trim() || undefined,
+                  ruoli: [...dati.ruoli],
+                  ruoloAddebito: dati.ruoloAddebito,
+                  prezzo: Math.round(dati.prezzo),
+                }
+              : g,
+          )
+          // Cambiando i ruoli il giocatore può non essere più compatibile
+          // con lo slot che occupa: in quel caso torna in panchina.
+          const modulo = getModulo(s.moduloAttivo)
+          const perId = new Map(rosa.map((g) => [g.id, g]))
+          const schieramento = { ...s.schieramento }
+          for (const slot of modulo.slot) {
+            const gid = schieramento[slot.id]
+            if (!gid) continue
+            const g = perId.get(gid)
+            if (!g || !compatibile(g, slot)) schieramento[slot.id] = null
+          }
+          return { rosa, schieramento }
+        }),
+
+      eliminaGiocatore: (id) =>
+        set((s) => {
+          const rosa = s.rosa.filter((g) => g.id !== id)
+          return { rosa, schieramento: pulisciSchieramento(s.schieramento, rosa) }
+        }),
+
+      annullaUltimo: () => {
+        const s = get()
+        if (s.rosa.length === 0) return null
+        let ultimo = s.rosa[0]
+        for (const g of s.rosa) if (g.timestamp >= ultimo.timestamp) ultimo = g
+        const rosa = s.rosa.filter((g) => g.id !== ultimo.id)
+        set({ rosa, schieramento: pulisciSchieramento(s.schieramento, rosa) })
+        return ultimo
+      },
+
+      setConfig: (config) => set({ config }),
+      setPiano: (piano) => set({ piano }),
+
+      cambiaModulo: (moduloId) => {
+        const s = get()
+        if (moduloId === s.moduloAttivo) return { inPanchina: [] }
+        const { schieramento, inPanchina } = riposiziona(
+          s.rosa,
+          moduloId,
+          s.moduloAttivo,
+          s.schieramento,
+        )
+        set({ moduloAttivo: moduloId, schieramento })
+        return { inPanchina }
+      },
+
+      assegnaSlot: (slotId, giocatoreId) =>
+        set((s) => {
+          const schieramento = { ...s.schieramento }
+          // Un giocatore può occupare un solo slot: lo si libera dal precedente.
+          if (giocatoreId) {
+            for (const [k, v] of Object.entries(schieramento)) {
+              if (v === giocatoreId) schieramento[k] = null
+            }
+          }
+          schieramento[slotId] = giocatoreId
+          return { schieramento }
+        }),
+
+      liberaGiocatore: (giocatoreId) =>
+        set((s) => {
+          const schieramento = { ...s.schieramento }
+          for (const [k, v] of Object.entries(schieramento)) {
+            if (v === giocatoreId) schieramento[k] = null
+          }
+          return { schieramento }
+        }),
+
+      schieraAutomaticamente: () =>
+        set((s) => ({
+          schieramento: matchingMassimo(getModulo(s.moduloAttivo).slot, s.rosa),
+        })),
+
+      svuotaCampo: () => set({ schieramento: {} }),
+
+      aggiungiNomeRecente: (nome) =>
+        set((s) => {
+          const pulito = nome.trim()
+          if (!pulito) return {}
+          const senzaDuplicati = s.nomiRecenti.filter(
+            (n) => n.toLowerCase() !== pulito.toLowerCase(),
+          )
+          return { nomiRecenti: [pulito, ...senzaDuplicati].slice(0, 200) }
+        }),
+
+      importaStato: (stato) => set({ ...stato }),
+
+      resetAsta: () =>
+        set({ rosa: [], schieramento: {}, astaAvviata: false }),
+
+      resetTotale: () => set({ ...statoIniziale(), nomiRecenti: [] }),
+    }),
+    {
+      name: CHIAVE_STATO,
+      version: 1,
+      partialize: (s) => ({
+        config: s.config,
+        piano: s.piano,
+        rosa: s.rosa,
+        astaAvviata: s.astaAvviata,
+        moduloAttivo: s.moduloAttivo,
+        schieramento: s.schieramento,
+        nomiRecenti: s.nomiRecenti,
+      }),
+      merge: (persisted, corrente) => {
+        const raw = (persisted ?? {}) as Record<string, unknown>
+        const stato = leggiStato(raw)
+        const nomiRecenti = Array.isArray(raw.nomiRecenti)
+          ? (raw.nomiRecenti as unknown[]).filter((n): n is string => typeof n === 'string')
+          : []
+        return { ...corrente, ...stato, nomiRecenti }
+      },
+    },
+  ),
+)
