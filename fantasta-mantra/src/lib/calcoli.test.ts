@@ -298,7 +298,7 @@ describe('pareggio del piano col pavimento dello speso', () => {
   it("l'eccesso viene tolto dal reparto piu difensivo che puo darlo", () => {
     // Speso 60 in porta, alzo il budget porta a 60 -> 610, eccedo di 10.
     const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 60 } : p))
-    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60 }), 600, ['Porta'])
+    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60 }), 600, { posticipati: ['Porta'] })
     expect(e.nonSistemati).toBe(0)
     expect(perReparto(e.piano)).toEqual({
       Porta: 60,
@@ -312,7 +312,7 @@ describe('pareggio del piano col pavimento dello speso', () => {
   it('un reparto che ha gia speso tutto viene saltato', () => {
     const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 60 } : p))
     // In difesa ho gia speso i 60 di budget: non puo dare nulla.
-    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60, Difesa: 60 }), 600, ['Porta'])
+    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60, Difesa: 60 }), 600, { posticipati: ['Porta'] })
     expect(perReparto(e.piano)).toEqual({
       Porta: 60,
       Difesa: 60, // intoccabile
@@ -325,7 +325,7 @@ describe('pareggio del piano col pavimento dello speso', () => {
   it('un reparto che puo dare solo in parte da quel che ha, poi si prosegue', () => {
     const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 80 } : p))
     // Eccedo di 30; la difesa ha speso 45 sui 60, quindi puo darne solo 15.
-    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60, Difesa: 45 }), 600, ['Porta'])
+    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60, Difesa: 45 }), 600, { posticipati: ['Porta'] })
     expect(perReparto(e.piano)).toEqual({
       Porta: 80,
       Difesa: 45,
@@ -344,7 +344,7 @@ describe('pareggio del piano col pavimento dello speso', () => {
       bozza,
       spesoDa({ Porta: 60, Difesa: 60, Centrocampo: 110 }),
       600,
-      ['Porta'],
+      { posticipati: ['Porta'] },
     )
     expect(perReparto(e.piano)).toEqual({
       Porta: 150,
@@ -357,7 +357,7 @@ describe('pareggio del piano col pavimento dello speso', () => {
 
   it('non tocca mai il reparto appena modificato, se puo evitarlo', () => {
     const bozza = mio.map((p) => (p.reparto === 'Attacco' ? { ...p, crediti: 400 } : p))
-    const e = pareggiaPiano(bozza, spesoDa({}), 600, ['Attacco'])
+    const e = pareggiaPiano(bozza, spesoDa({}), 600, { posticipati: ['Attacco'] })
     expect(perReparto(e.piano).Attacco).toBe(400)
     // I 20 in eccesso escono dal reparto piu difensivo: la porta.
     expect(perReparto(e.piano).Porta).toBe(30)
@@ -375,7 +375,6 @@ describe('pareggio del piano col pavimento dello speso', () => {
       bozza,
       spesoDa({ Porta: 100, Difesa: 200, Centrocampo: 150, Attacco: 170 }),
       600,
-      [],
     )
     expect(e.nonSistemati).toBe(20)
     expect(sommaPiano(e.piano)).toBe(620) // resta lo sforamento, ma e dichiarato
@@ -383,7 +382,7 @@ describe('pareggio del piano col pavimento dello speso', () => {
 
   it('quando invece mancano crediti li assegna al reparto piu offensivo', () => {
     const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 20 } : p))
-    const e = pareggiaPiano(bozza, spesoDa({}), 600, ['Porta'])
+    const e = pareggiaPiano(bozza, spesoDa({}), 600, { posticipati: ['Porta'] })
     expect(perReparto(e.piano)).toEqual({
       Porta: 20,
       Difesa: 60,
@@ -393,7 +392,7 @@ describe('pareggio del piano col pavimento dello speso', () => {
   })
 
   it('un piano gia in pari resta identico', () => {
-    const e = pareggiaPiano(mio, spesoDa({}), 600, [])
+    const e = pareggiaPiano(mio, spesoDa({}), 600)
     expect(perReparto(e.piano)).toEqual(perReparto(mio))
     expect(e.movimenti).toEqual([])
   })
@@ -479,6 +478,77 @@ describe('riequilibrio automatico dopo un acquisto che sfora', () => {
       }
     }
     expect(sommaPiano(piano)).toBe(600)
+  })
+})
+
+describe('la cifra impostata a mano vince sugli automatismi', () => {
+  const spesoDa = (m: Partial<Record<Reparto, number>>) =>
+    ({ Porta: 0, Difesa: 0, Centrocampo: 0, Attacco: 0, ...m }) as Record<Reparto, number>
+  const perReparto = (p: PianoReparto[]) =>
+    Object.fromEntries(p.map((x) => [x.reparto, x.crediti]))
+
+  const mio: PianoReparto[] = [
+    { reparto: 'Porta', crediti: 50 },
+    { reparto: 'Difesa', crediti: 60 },
+    { reparto: 'Centrocampo', crediti: 110 },
+    { reparto: 'Attacco', crediti: 380 },
+  ]
+
+  it('un reparto escluso non viene mai toccato dal pareggio', () => {
+    // L'utente scrive 150 in difesa: quel numero deve restare 150.
+    const bozza = mio.map((p) => (p.reparto === 'Difesa' ? { ...p, crediti: 150 } : p))
+    const e = pareggiaPiano(bozza, spesoDa({}), 600, { esclusi: ['Difesa'] })
+    expect(perReparto(e.piano).Difesa).toBe(150)
+    expect(sommaPiano(e.piano)).toBe(600)
+  })
+
+  it('se gli altri non bastano la cifra resta comunque intatta', () => {
+    // Difesa a 500 ma gli altri hanno gia impegnato quasi tutto.
+    const bozza = mio.map((p) => (p.reparto === 'Difesa' ? { ...p, crediti: 500 } : p))
+    const e = pareggiaPiano(
+      bozza,
+      spesoDa({ Porta: 50, Centrocampo: 110, Attacco: 350 }),
+      600,
+      { esclusi: ['Difesa'] },
+    )
+    expect(perReparto(e.piano).Difesa).toBe(500) // intatta, come chiesto
+    expect(e.nonSistemati).toBeGreaterThan(0) // la differenza viene dichiarata
+  })
+
+  it('il riequilibrio automatico attinge prima dai reparti non fissati', () => {
+    // Porta e Attacco sono decisi dall'utente; il centrocampo no.
+    const rosa = [g(['Dc'], 90)]
+    const e = riequilibraDopoAcquisto(rosa, mio, config, 'Difesa', ['Porta', 'Attacco'])!
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 50, // intatta: l'ha impostata l'utente
+      Difesa: 90,
+      Centrocampo: 80, // paga il reparto non fissato
+      Attacco: 380,
+    })
+    expect(sommaPiano(e.piano)).toBe(600)
+  })
+
+  it('tocca i reparti fissati solo quando non ha alternative', () => {
+    const rosa = [g(['Dc'], 200)]
+    // Il centrocampo ha gia speso tutto: non puo dare nulla.
+    const rosaConCC = [...rosa, g(['C'], 110)]
+    const e = riequilibraDopoAcquisto(rosaConCC, mio, config, 'Difesa', ['Porta', 'Attacco'])!
+    const p = perReparto(e.piano)
+    expect(p.Difesa).toBe(200)
+    expect(p.Centrocampo).toBe(110) // pavimento: quanto ha speso
+    // I 140 restanti escono dai reparti fissati, partendo dal piu difensivo.
+    expect(p.Porta).toBe(0)
+    expect(p.Attacco).toBe(290)
+    expect(sommaPiano(e.piano)).toBe(600)
+  })
+
+  it('il reparto appena coperto non viene poi risvuotato', () => {
+    const rosa = [g(['Por'], 90)]
+    const e = riequilibraDopoAcquisto(rosa, mio, config, 'Porta')!
+    // Porta e il reparto sforato: sale a 90 e li resta, anche se sarebbe
+    // il primo dell'ordine difensivo da cui attingere.
+    expect(perReparto(e.piano).Porta).toBe(90)
+    expect(sommaPiano(e.piano)).toBe(600)
   })
 })
 

@@ -180,16 +180,29 @@ export interface EsitoPareggio {
  * passa al successivo. In caso di crediti da distribuire vale il contrario:
  * si parte dal più offensivo.
  *
- * @param modificati reparti toccati a mano dall'utente, dal meno al più
- *        recente: si intaccano per ultimi, per non disfare quello che ha
- *        appena scritto.
  */
+export interface OpzioniPareggio {
+  /**
+   * Reparti impostati a mano dall'utente: si intaccano solo dopo gli altri,
+   * dal meno al più recente.
+   */
+  posticipati?: Reparto[]
+  /**
+   * Reparti che il pareggio non può toccare in nessun caso: la cifra è
+   * dell'utente e vince su qualsiasi automatismo. Se il resto non basta,
+   * la differenza resta scoperta e viene dichiarata in `nonSistemati`.
+   */
+  esclusi?: Reparto[]
+}
+
 export function pareggiaPiano(
   bozza: PianoReparto[],
   speso: MappaReparti<number>,
   creditiTotali: number,
-  modificati: Reparto[] = [],
+  opzioni: OpzioniPareggio = {},
 ): EsitoPareggio {
+  const posticipati = opzioni.posticipati ?? []
+  const esclusi = opzioni.esclusi ?? []
   const crediti = new Map<Reparto, number>(
     REPARTI.map((r) => [
       r,
@@ -204,11 +217,13 @@ export function pareggiaPiano(
   }
 
   const eccesso = differenza > 0
-  const base = eccesso ? ORDINE_DIFENSIVO : [...ORDINE_DIFENSIVO].reverse()
-  const intatti = base.filter((r) => !modificati.includes(r))
+  const base = (eccesso ? ORDINE_DIFENSIVO : [...ORDINE_DIFENSIVO].reverse()).filter(
+    (r) => !esclusi.includes(r),
+  )
+  const intatti = base.filter((r) => !posticipati.includes(r))
   const toccati = base
-    .filter((r) => modificati.includes(r))
-    .sort((a, b) => modificati.indexOf(a) - modificati.indexOf(b))
+    .filter((r) => posticipati.includes(r))
+    .sort((a, b) => posticipati.indexOf(a) - posticipati.indexOf(b))
   const ordine = [...intatti, ...toccati]
 
   const movimenti: Movimento[] = []
@@ -231,6 +246,9 @@ export function pareggiaPiano(
 
   // Mancano crediti: vanno tutti al primo reparto disponibile dell'ordine.
   const destinatario = ordine[0]
+  if (!destinatario) {
+    return { piano: pianoDa(crediti), movimenti, nonSistemati: differenza }
+  }
   const aggiunto = -differenza
   crediti.set(destinatario, crediti.get(destinatario)! + aggiunto)
   movimenti.push({ reparto: destinatario, delta: aggiunto })
@@ -257,6 +275,8 @@ export function riequilibraDopoAcquisto(
   piano: PianoReparto[],
   config: ConfigLega,
   reparto: Reparto,
+  /** reparti impostati a mano: si intaccano per ultimi */
+  fissati: Reparto[] = [],
 ): EsitoPareggio | null {
   const stati = statiReparto(rosa, piano, config)
   const sforamento = -stati[reparto].residuo
@@ -268,7 +288,12 @@ export function riequilibraDopoAcquisto(
   const bozza = piano.map((p) =>
     p.reparto === reparto ? { ...p, crediti: stati[reparto].speso } : p,
   )
-  const esito = pareggiaPiano(bozza, speso, config.creditiTotali, [reparto])
+  // Il reparto sforato non si tocca (è appena stato coperto) e i reparti
+  // impostati a mano si intaccano solo se non c'è altro da cui attingere.
+  const esito = pareggiaPiano(bozza, speso, config.creditiTotali, {
+    esclusi: [reparto],
+    posticipati: fissati.filter((r) => r !== reparto),
+  })
 
   return {
     ...esito,

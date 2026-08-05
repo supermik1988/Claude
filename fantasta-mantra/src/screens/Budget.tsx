@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, RotateCcw, Scale, Wand2 } from 'lucide-react'
+import { Check, Lock, RotateCcw, Scale, TriangleAlert, Wand2 } from 'lucide-react'
 import { fmtCr, pareggiaPiano, pianoDefault, ribilanciaPiano, sommaPiano } from '../lib/calcoli'
 import { REPARTI } from '../lib/ruoli'
 import type { PianoReparto, Reparto } from '../lib/tipi'
@@ -12,25 +12,30 @@ export function Budget() {
   const piano = useAstaStore((s) => s.piano)
   const config = useAstaStore((s) => s.config)
   const rosa = useAstaStore((s) => s.rosa)
+  const fissati = useAstaStore((s) => s.fissati)
   const setPiano = useAstaStore((s) => s.setPiano)
   const stati = useStatiReparto()
   const mostraToast = useUiStore((s) => s.mostraToast)
 
-  // Il piano si modifica in bozza e si salva solo quando i quattro reparti
-  // sommano esattamente al monte crediti.
   const [bozza, setBozza] = useState<PianoReparto[]>(piano)
-  const [confermaRibilancia, setConfermaRibilancia] = useState(false)
-  // Reparti toccati a mano, dal meno al più recente: il pareggio li intacca
-  // per ultimi, per non disfare la cifra appena scritta.
+  // Reparti toccati in questa sessione di modifica, dal meno al più recente.
   const [modificati, setModificati] = useState<Reparto[]>([])
+
+  const [confermaRibilancia, setConfermaRibilancia] = useState(false)
 
   useEffect(() => {
     setBozza(piano)
     setModificati([])
   }, [piano])
 
+  const speso = useMemo(
+    () => Object.fromEntries(REPARTI.map((r) => [r, stati[r].speso])) as Record<Reparto, number>,
+    [stati],
+  )
+
   const somma = useMemo(() => sommaPiano(bozza), [bozza])
   const differenza = somma - config.creditiTotali
+
   const modificato = useMemo(
     () =>
       bozza.some((p) => {
@@ -40,40 +45,44 @@ export function Budget() {
     [bozza, piano],
   )
 
+  /**
+   * La cifra scritta dall'utente è intoccabile: sono gli altri reparti ad
+   * assorbire la differenza, subito, con la regola del pareggio. Così il
+   * totale resta in pari senza chiedere un secondo gesto, e nessuna
+   * automazione riscrive il numero appena digitato.
+   */
   const aggiorna = (reparto: Reparto, crediti: number) => {
-    setBozza((prec) => prec.map((p) => (p.reparto === reparto ? { ...p, crediti } : p)))
-    setModificati((prec) => [...prec.filter((r) => r !== reparto), reparto])
-  }
-
-  const pareggia = () => {
-    const speso = Object.fromEntries(
-      REPARTI.map((r) => [r, stati[r].speso]),
-    ) as Record<Reparto, number>
-    const esito = pareggiaPiano(bozza, speso, config.creditiTotali, modificati)
-    setBozza(esito.piano)
-
-    if (esito.nonSistemati > 0) {
-      mostraToast({
-        testo: `Restano ${esito.nonSistemati} crediti in eccesso: gli altri reparti hanno già speso tutto e non posso portarli sotto il loro impegno.`,
-        tono: 'avviso',
-        durata: 7000,
-      })
-      return
-    }
-    const descrizione = esito.movimenti
-      .map((m) => `${m.delta > 0 ? '+' : ''}${m.delta} ${m.reparto.toLowerCase()}`)
-      .join(', ')
-    if (descrizione) mostraToast({ testo: `Pareggiato: ${descrizione}`, tono: 'ok' })
+    const ordineModificati = [...modificati.filter((r) => r !== reparto), reparto]
+    setModificati(ordineModificati)
+    setBozza((prec) => {
+      const conNuovo = prec.map((p) => (p.reparto === reparto ? { ...p, crediti } : p))
+      // Si attinge prima dai reparti mai impostati a mano, poi da quelli
+      // fissati in passato, e per ultimi da quelli appena scritti: una cifra
+      // decisa dall'utente non deve sparire per compensare la successiva.
+      const posticipati = [...new Set([...fissati, ...ordineModificati])].filter(
+        (r) => r !== reparto,
+      )
+      return pareggiaPiano(conNuovo, speso, config.creditiTotali, {
+        esclusi: [reparto],
+        posticipati,
+      }).piano
+    })
   }
 
   const salva = () => {
-    if (differenza !== 0) return
-    setPiano(bozza)
+    // I reparti impostati a mano restano tali: il riequilibrio automatico li
+    // intaccherà solo se non ha alternative.
+    setPiano(bozza, [...new Set([...fissati, ...modificati])])
     mostraToast({ testo: 'Piano budget salvato', tono: 'ok' })
   }
 
+  const ripristinaDefault = () => {
+    setPiano(pianoDefault(config), [])
+    mostraToast({ testo: 'Piano riportato ai valori di default', tono: 'ok' })
+  }
+
   const ribilancia = () => {
-    setPiano(ribilanciaPiano(rosa, piano, config))
+    setPiano(ribilanciaPiano(rosa, piano, config), [])
     setConfermaRibilancia(false)
     mostraToast({ testo: 'Budget ribilanciato sui crediti residui', tono: 'ok' })
   }
@@ -103,17 +112,16 @@ export function Budget() {
               </span>
             )}
           </span>
-          {differenza !== 0 && (
-            <button
-              type="button"
-              onClick={pareggia}
-              className="h-9 shrink-0 rounded-lg bg-white px-3 text-xs font-bold text-slate-800 shadow active:scale-95 dark:bg-app-card2 dark:text-white"
-            >
-              Pareggia a {fmtCr(config.creditiTotali)}
-            </button>
-          )}
         </div>
       </div>
+
+      {differenza > 0 && (
+        <p className="flex items-start gap-1.5 rounded-xl bg-amber-400/15 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+          Gli altri reparti hanno già impegnato i loro crediti e non possono coprire la
+          differenza. Puoi salvare lo stesso: il totale resterà sopra il monte crediti.
+        </p>
+      )}
 
       <section className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-app-card dark:ring-app-border">
         {REPARTI.map((reparto) => {
@@ -126,26 +134,34 @@ export function Budget() {
               creditiTotali={config.creditiTotali}
               speso={stati[reparto].speso}
               giocatori={stati[reparto].giocatori}
+              fissato={fissati.includes(reparto) || modificati.includes(reparto)}
               onChange={aggiorna}
             />
           )
         })}
       </section>
 
+      {(fissati.length > 0 || modificati.length > 0) && (
+        <p className="flex items-start gap-1.5 px-1 text-xs text-slate-500 dark:text-slate-400">
+          <Lock size={12} className="mt-0.5 shrink-0" />I reparti con il lucchetto li hai
+          impostati tu: il riequilibrio automatico ci attinge solo se non ha altro da cui
+          prendere.
+        </p>
+      )}
+
       <button
         type="button"
         onClick={salva}
-        disabled={differenza !== 0 || !modificato}
+        disabled={!modificato}
         className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-base font-bold text-white active:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 dark:disabled:bg-app-card dark:disabled:text-slate-500"
       >
-        <Check size={20} />
-        {differenza === 0 ? 'Salva piano' : `Totale diverso da ${fmtCr(config.creditiTotali)}`}
+        <Check size={20} /> Salva piano
       </button>
 
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => setBozza(pianoDefault(config))}
+          onClick={ripristinaDefault}
           className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-white text-sm font-semibold text-slate-700 ring-1 ring-slate-200 active:bg-slate-100 dark:bg-app-card dark:text-slate-200 dark:ring-app-border"
         >
           <RotateCcw size={16} /> Piano di default
@@ -162,7 +178,10 @@ export function Budget() {
       {modificato && (
         <button
           type="button"
-          onClick={() => setBozza(piano)}
+          onClick={() => {
+            setBozza(piano)
+            setModificati([])
+          }}
           className="w-full py-2 text-sm font-semibold text-slate-500 dark:text-slate-400"
         >
           Annulla modifiche
@@ -184,7 +203,7 @@ export function Budget() {
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
               Ogni reparto si tiene quanto ha già speso, e i {fmtCr(Math.max(0, creditiResidui))}{' '}
               crediti che restano vengono ridistribuiti in proporzione alle quote attuali.
-              L'operazione sovrascrive il piano.
+              L'operazione sovrascrive il piano e toglie i lucchetti.
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button

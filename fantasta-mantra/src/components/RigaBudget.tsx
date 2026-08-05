@@ -1,4 +1,4 @@
-import { Minus, Plus } from 'lucide-react'
+import { Lock, Minus, Plus } from 'lucide-react'
 import { fmtCr } from '../lib/calcoli'
 import { COLORE_REPARTO, RUOLI_PER_REPARTO } from '../lib/ruoli'
 import type { PianoReparto, Reparto } from '../lib/tipi'
@@ -10,13 +10,22 @@ interface Props {
   creditiTotali: number
   speso: number
   giocatori: number
+  /** budget deciso a mano dall'utente: il riequilibrio automatico lo evita */
+  fissato?: boolean
   onChange: (reparto: Reparto, crediti: number) => void
 }
 
 /** Scatti rapidi: in asta si aggiusta a colpi di 5 o 10 crediti. */
 const PASSO = 5
 
-export function RigaBudget({ riga, creditiTotali, speso, giocatori, onChange }: Props) {
+export function RigaBudget({
+  riga,
+  creditiTotali,
+  speso,
+  giocatori,
+  fissato,
+  onChange,
+}: Props) {
   const stile = COLORE_REPARTO[riga.reparto]
   const percentuale = creditiTotali > 0 ? Math.round((riga.crediti / creditiTotali) * 100) : 0
   const residuo = riga.crediti - speso
@@ -26,8 +35,9 @@ export function RigaBudget({ riga, creditiTotali, speso, giocatori, onChange }: 
   return (
     <div className="border-b border-slate-100 px-3 py-3 last:border-0 dark:border-app-border">
       <div className="flex items-baseline gap-2">
-        <span className={`text-sm font-black ${stile.testo}`}>
+        <span className={`flex items-center gap-1 text-sm font-black ${stile.testo}`}>
           {riga.reparto.toUpperCase()}
+          {fissato && <Lock size={11} aria-label="impostato a mano" />}
         </span>
         <span className="min-w-0 flex-1 truncate text-[11px] text-slate-400 dark:text-slate-500">
           {RUOLI_PER_REPARTO[riga.reparto].join(' · ')}

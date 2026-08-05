@@ -9,6 +9,7 @@ import {
 } from '../lib/calcoli'
 import { MODULO_DEFAULT, getModulo } from '../lib/moduli'
 import { compatibile, matchingMassimo, riposiziona } from '../lib/matching'
+import { isReparto } from '../lib/ruoli'
 import { CHIAVE_STATO, leggiStato, nuovoId } from '../lib/storage'
 import type {
   ConfigLega,
@@ -42,7 +43,8 @@ interface AzioniAsta {
   annullaUltimo: () => Giocatore | null
 
   setConfig: (config: ConfigLega) => void
-  setPiano: (piano: PianoReparto[]) => void
+  /** `fissati` sostituisce l'elenco dei reparti impostati a mano dall'utente */
+  setPiano: (piano: PianoReparto[], fissati?: Reparto[]) => void
 
   cambiaModulo: (moduloId: string) => { inPanchina: Giocatore[] }
   assegnaSlot: (slotId: string, giocatoreId: string | null) => void
@@ -58,6 +60,12 @@ interface AzioniAsta {
 
 export interface StoreAsta extends StatoApp, AzioniAsta {
   nomiRecenti: string[]
+  /**
+   * Reparti il cui budget è stato deciso a mano: il riequilibrio automatico
+   * ci attinge solo quando non ha alternative. Un'impostazione esplicita
+   * dell'utente vale più di un automatismo.
+   */
+  fissati: Reparto[]
 }
 
 const statoIniziale = (): StatoApp => ({
@@ -87,6 +95,7 @@ export const useAstaStore = create<StoreAsta>()(
     (set, get) => ({
       ...statoIniziale(),
       nomiRecenti: [],
+      fissati: [],
 
       aggiungiGiocatore: (dati) => {
         const id = nuovoId()
@@ -143,7 +152,7 @@ export const useAstaStore = create<StoreAsta>()(
        */
       riequilibra: (reparto) => {
         const s = get()
-        const esito = riequilibraDopoAcquisto(s.rosa, s.piano, s.config, reparto)
+        const esito = riequilibraDopoAcquisto(s.rosa, s.piano, s.config, reparto, s.fissati)
         if (esito) set({ piano: esito.piano })
         return esito
       },
@@ -174,7 +183,8 @@ export const useAstaStore = create<StoreAsta>()(
               ? s.piano
               : adattaPiano(s.piano, config.creditiTotali),
         })),
-      setPiano: (piano) => set({ piano }),
+      setPiano: (piano, fissati) =>
+        set(fissati === undefined ? { piano } : { piano, fissati }),
 
       cambiaModulo: (moduloId) => {
         const s = get()
@@ -228,12 +238,12 @@ export const useAstaStore = create<StoreAsta>()(
           return { nomiRecenti: [pulito, ...senzaDuplicati].slice(0, 200) }
         }),
 
-      importaStato: (stato) => set({ ...stato }),
+      importaStato: (stato) => set({ ...stato, fissati: [] }),
 
       resetAsta: () =>
         set({ rosa: [], schieramento: {}, astaAvviata: false }),
 
-      resetTotale: () => set({ ...statoIniziale(), nomiRecenti: [] }),
+      resetTotale: () => set({ ...statoIniziale(), nomiRecenti: [], fissati: [] }),
     }),
     {
       name: CHIAVE_STATO,
@@ -250,6 +260,7 @@ export const useAstaStore = create<StoreAsta>()(
         moduloAttivo: s.moduloAttivo,
         schieramento: s.schieramento,
         nomiRecenti: s.nomiRecenti,
+        fissati: s.fissati,
       }),
       merge: (persisted, corrente) => {
         const raw = (persisted ?? {}) as Record<string, unknown>
@@ -257,7 +268,10 @@ export const useAstaStore = create<StoreAsta>()(
         const nomiRecenti = Array.isArray(raw.nomiRecenti)
           ? (raw.nomiRecenti as unknown[]).filter((n): n is string => typeof n === 'string')
           : []
-        return { ...corrente, ...stato, nomiRecenti }
+        const fissati = Array.isArray(raw.fissati)
+          ? (raw.fissati as unknown[]).filter((r): r is Reparto => typeof r === 'string' && isReparto(r))
+          : []
+        return { ...corrente, ...stato, nomiRecenti, fissati }
       },
     },
   ),

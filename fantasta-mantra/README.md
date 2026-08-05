@@ -81,32 +81,28 @@ nulla.
 In campo vale invece la **polivalenza reale**: un `Ds;E` addebitato al Centrocampo resta
 comunque schierabile come `Ds`. Il reparto di addebito serve solo alla contabilità.
 
-### Riequilibrio automatico
+### Il budget durante l'asta
 
-Se un acquisto sfora il budget del suo reparto, l'app **riequilibra da sola**: il budget del
-reparto sale a quanto ha realmente speso e la differenza arriva dagli altri, con la regola
-descritta sotto. Un messaggio dice sempre cosa è stato spostato (*«Budget riequilibrato:
-+30 difesa, −30 porta»*): il piano è dell'utente e non gli si riscrive niente di nascosto.
+**La cifra che scrivi vince sempre.** Quando imposti il budget di un reparto, quel numero
+resta esattamente quello: sono gli altri reparti ad assorbire la differenza, subito, così il
+totale torna in pari senza chiederti un secondo gesto e il piano si può salvare sempre.
+I reparti che hai impostato a mano restano segnati con un lucchetto.
 
-Il piano resta comunque modificabile a mano in qualsiasi momento, anche a riequilibrio
-avvenuto.
+**Se un acquisto sfora**, l'app riequilibra da sola: il budget del reparto sale a quanto ha
+realmente speso e la differenza arriva dagli altri. Un messaggio dice sempre cosa è stato
+spostato (*«Budget riequilibrato: +30 difesa, −30 centrocampo»*): il piano è tuo e non ti si
+riscrive niente di nascosto.
 
-### Pareggiare il budget a mano
+L'ordine con cui si prendono i crediti, sia a mano sia in automatico:
 
-Quando modifichi i reparti a mano e non sommano più al monte crediti, il pulsante
-**Pareggia** sistema la differenza spostandola fra i reparti, con una regola sola: *nessun
-reparto può scendere sotto quanto ci ha già speso*. Quei giocatori sono comprati e quel
-budget è impegnato. È la stessa regola del riequilibrio automatico.
+1. i reparti **mai impostati a mano**, partendo dal più difensivo e scendendo verso
+   l'attacco;
+2. solo se questi non bastano, i reparti **col lucchetto**, nello stesso ordine.
 
-I crediti si prendono partendo dal **reparto più difensivo** che può ancora darli: se la
-difesa ha già speso tutto si passa al centrocampo, e così via fino all'attacco. Il reparto
-che hai appena modificato a mano viene intaccato per ultimo, per non disfare la cifra che
-hai scritto. Se il pareggio non è possibile — perché in totale hai già speso più del monte
-crediti — l'app te lo dice invece di far tornare i conti barando.
-
-Nell'esempio: piano 50 / 60 / 110 / 380 con 60 crediti spesi in porta. Porti la porta a 60,
-il totale va a 610, e i 10 in eccesso escono dalla difesa (che diventa 50). Se però anche la
-difesa avesse già speso i suoi 60, resterebbe intatta e a pagare sarebbe il centrocampo.
+Con un vincolo che non salta mai: *nessun reparto scende sotto quanto ci ha già speso*.
+Quei giocatori sono comprati e quel budget è impegnato; se un reparto ha esaurito il suo, si
+passa al successivo. Quando proprio non c'è più margine, l'app lo dichiara — totale in rosso
+e avviso esplicito — invece di far tornare i conti barando.
 
 Il cursore di ogni reparto si muove **solo per trascinamento**: un tocco sulla barra non
 sposta niente. Un `<input type="range">` salterebbe al punto toccato, e in asta basta
