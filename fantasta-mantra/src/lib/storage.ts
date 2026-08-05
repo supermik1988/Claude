@@ -1,12 +1,20 @@
-import { CONFIG_DEFAULT, PIANO_DEFAULT } from './calcoli'
+import { CONFIG_DEFAULT, correggiSomma, pianoDefault } from './calcoli'
 import { MODULO_DEFAULT } from './moduli'
-import { RUOLI, isRuoloMantra } from './ruoli'
-import type { ConfigLega, Giocatore, Listone, PianoRuolo, StatoApp } from './tipi'
+import { REPARTI, REPARTO_DI, isReparto, isRuoloMantra } from './ruoli'
+import type {
+  ConfigLega,
+  Giocatore,
+  Listone,
+  PianoReparto,
+  Reparto,
+  RuoloMantra,
+  StatoApp,
+} from './tipi'
 
 export const CHIAVE_STATO = 'fantasta-mantra:stato'
 export const CHIAVE_LISTONE = 'fantasta-mantra:listone'
 
-export const VERSIONE_BACKUP = 1
+export const VERSIONE_BACKUP = 2
 
 export interface Backup {
   app: 'fantasta-mantra'
@@ -22,7 +30,7 @@ export function creaBackup(stato: StatoApp, listone?: Listone | null): Backup {
     versione: VERSIONE_BACKUP,
     esportatoIl: new Date().toISOString(),
     stato,
-    // Il listone è escluso per default (§9.4): pesa e si rigenera da solo.
+    // Il listone è escluso per default: pesa e si rigenera da solo.
     ...(listone ? { listone } : {}),
   }
 }
@@ -41,7 +49,7 @@ export function scaricaBackup(backup: Backup): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
-/* ---------------- Validazione difensiva del backup importato ---------------- */
+/* ---------------- Validazione difensiva dello stato ---------------- */
 
 const num = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? v : fallback
@@ -60,23 +68,47 @@ function leggiConfig(raw: unknown): ConfigLega {
   }
 }
 
-function leggiPiano(raw: unknown): PianoRuolo[] {
-  if (!Array.isArray(raw)) return PIANO_DEFAULT.map((p) => ({ ...p }))
-  const perRuolo = new Map<string, Record<string, unknown>>()
-  for (const v of raw) {
-    const o = v as Record<string, unknown>
-    if (typeof o?.ruolo === 'string') perRuolo.set(o.ruolo, o)
-  }
-  // Il piano ha SEMPRE 12 elementi, nell'ordine canonico.
-  return RUOLI.map((r) => {
-    const o = perRuolo.get(r)
-    const def = PIANO_DEFAULT.find((p) => p.ruolo === r)!
-    return {
-      ruolo: r,
-      percentuale: Math.max(0, num(o?.percentuale, def.percentuale)),
-      slotObiettivo: Math.max(0, Math.round(num(o?.slotObiettivo, def.slotObiettivo))),
+/**
+ * Legge il piano budget, convertendo anche il vecchio formato per ruolo
+ * (12 righe con percentuale) in quello per reparto in crediti.
+ */
+function leggiPiano(raw: unknown, config: ConfigLega): PianoReparto[] {
+  if (!Array.isArray(raw) || raw.length === 0) return pianoDefault(config)
+
+  const righe = raw as Array<Record<string, unknown>>
+
+  // Formato corrente: { reparto, crediti }
+  if (righe.some((r) => typeof r?.reparto === 'string')) {
+    const perReparto = new Map<Reparto, number>()
+    for (const r of righe) {
+      if (typeof r.reparto !== 'string' || !isReparto(r.reparto)) continue
+      perReparto.set(r.reparto, Math.max(0, num(r.crediti, 0)))
     }
-  })
+    const piano = REPARTI.map((reparto) => ({
+      reparto,
+      crediti: perReparto.get(reparto) ?? 0,
+    }))
+    return correggiSomma(piano, config.creditiTotali)
+  }
+
+  // Formato precedente: { ruolo, percentuale } sui 12 ruoli Mantra.
+  if (righe.some((r) => typeof r?.ruolo === 'string')) {
+    const crediti = new Map<Reparto, number>(REPARTI.map((r) => [r, 0]))
+    for (const r of righe) {
+      const ruolo = r.ruolo
+      if (typeof ruolo !== 'string' || !isRuoloMantra(ruolo)) continue
+      const reparto = REPARTO_DI[ruolo]
+      const quota = (config.creditiTotali * Math.max(0, num(r.percentuale, 0))) / 100
+      crediti.set(reparto, (crediti.get(reparto) ?? 0) + quota)
+    }
+    const piano = REPARTI.map((reparto) => ({
+      reparto,
+      crediti: Math.round(crediti.get(reparto) ?? 0),
+    }))
+    return correggiSomma(piano, config.creditiTotali)
+  }
+
+  return pianoDefault(config)
 }
 
 function leggiRosa(raw: unknown): Giocatore[] {
@@ -89,18 +121,24 @@ function leggiRosa(raw: unknown): Giocatore[] {
       ? o.ruoli.filter((r): r is string => typeof r === 'string').filter(isRuoloMantra)
       : []
     if (!nome || ruoli.length === 0) continue
-    const addebito =
-      typeof o.ruoloAddebito === 'string' &&
-      isRuoloMantra(o.ruoloAddebito) &&
-      ruoli.includes(o.ruoloAddebito)
-        ? o.ruoloAddebito
-        : ruoli[0]
+
+    // Il reparto di addebito: quello salvato, altrimenti dedotto dal vecchio
+    // `ruoloAddebito`, altrimenti dal primo ruolo.
+    let reparto: Reparto
+    if (typeof o.repartoAddebito === 'string' && isReparto(o.repartoAddebito)) {
+      reparto = o.repartoAddebito
+    } else if (typeof o.ruoloAddebito === 'string' && isRuoloMantra(o.ruoloAddebito)) {
+      reparto = REPARTO_DI[o.ruoloAddebito as RuoloMantra]
+    } else {
+      reparto = REPARTO_DI[ruoli[0]]
+    }
+
     out.push({
       id: typeof o.id === 'string' && o.id ? o.id : nuovoId(),
       nome,
       squadraSerieA: typeof o.squadraSerieA === 'string' ? o.squadraSerieA : undefined,
       ruoli,
-      ruoloAddebito: addebito,
+      repartoAddebito: reparto,
       prezzo: Math.max(0, Math.round(num(o.prezzo, 0))),
       timestamp: num(o.timestamp, Date.now()),
     })
@@ -110,6 +148,7 @@ function leggiRosa(raw: unknown): Giocatore[] {
 
 export function leggiStato(raw: unknown): StatoApp {
   const o = (raw ?? {}) as Record<string, unknown>
+  const config = leggiConfig(o.config)
   const rosa = leggiRosa(o.rosa)
   const idValidi = new Set(rosa.map((g) => g.id))
   const schieramentoRaw = (o.schieramento ?? {}) as Record<string, unknown>
@@ -118,8 +157,8 @@ export function leggiStato(raw: unknown): StatoApp {
     schieramento[k] = typeof v === 'string' && idValidi.has(v) ? v : null
   }
   return {
-    config: leggiConfig(o.config),
-    piano: leggiPiano(o.piano),
+    config,
+    piano: leggiPiano(o.piano, config),
     rosa,
     astaAvviata: o.astaAvviata === true,
     moduloAttivo: typeof o.moduloAttivo === 'string' ? o.moduloAttivo : MODULO_DEFAULT,

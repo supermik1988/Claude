@@ -1,9 +1,10 @@
-import { RUOLI } from './ruoli'
+import { REPARTI, REPARTO_DI, repartiDeiRuoli } from './ruoli'
 import type {
   Categoria,
   ConfigLega,
   Giocatore,
-  PianoRuolo,
+  PianoReparto,
+  Reparto,
   RuoloMantra,
 } from './tipi'
 
@@ -18,27 +19,39 @@ export const CONFIG_DEFAULT: ConfigLega = {
   numeroSquadre: 12,
 }
 
-/** Piano budget di default (§5): percentuali → 100, slot → 26 (3 Por + 23 mov). */
-export const PIANO_DEFAULT: PianoRuolo[] = [
-  { ruolo: 'Por', percentuale: 7, slotObiettivo: 3 },
-  { ruolo: 'Dd', percentuale: 6, slotObiettivo: 2 },
-  { ruolo: 'Ds', percentuale: 6, slotObiettivo: 2 },
-  { ruolo: 'Dc', percentuale: 9, slotObiettivo: 3 },
-  { ruolo: 'B', percentuale: 3, slotObiettivo: 1 },
-  { ruolo: 'E', percentuale: 7, slotObiettivo: 2 },
-  { ruolo: 'M', percentuale: 6, slotObiettivo: 2 },
-  { ruolo: 'C', percentuale: 9, slotObiettivo: 3 },
-  { ruolo: 'W', percentuale: 12, slotObiettivo: 3 },
-  { ruolo: 'T', percentuale: 10, slotObiettivo: 1 },
-  { ruolo: 'A', percentuale: 13, slotObiettivo: 2 },
-  { ruolo: 'Pc', percentuale: 12, slotObiettivo: 2 },
-]
+/** Ripartizione di partenza in percentuale, su cui si costruisce il piano. */
+const QUOTE_DEFAULT: Record<Reparto, number> = {
+  Porta: 7,
+  Difesa: 24,
+  Centrocampo: 22,
+  Attacco: 47,
+}
 
-/** Un giocatore è portiere se e solo se 'Por' ∈ ruoli (§1). */
+/** Piano di default in crediti, adattato ai crediti totali della lega. */
+export function pianoDefault(config: ConfigLega): PianoReparto[] {
+  const grezzo = REPARTI.map((reparto) => ({
+    reparto,
+    crediti: Math.round((config.creditiTotali * QUOTE_DEFAULT[reparto]) / 100),
+  }))
+  return correggiSomma(grezzo, config.creditiTotali)
+}
+
+export const PIANO_DEFAULT: PianoReparto[] = pianoDefault(CONFIG_DEFAULT)
+
+/** Un giocatore è portiere se e solo se 'Por' ∈ ruoli. */
 export const isPortiere = (g: Pick<Giocatore, 'ruoli'>): boolean => g.ruoli.includes('Por')
 
 export const categoriaDi = (ruoli: RuoloMantra[]): Categoria =>
   ruoli.includes('Por') ? 'portiere' : 'movimento'
+
+/**
+ * Reparto proposto per l'addebito: quello del primo ruolo selezionato.
+ * Se i ruoli toccano più reparti (es. `C;T` → Centrocampo o Attacco) la scelta
+ * finale è dell'utente.
+ */
+export function repartoProposto(ruoli: RuoloMantra[]): Reparto | null {
+  return ruoli.length > 0 ? REPARTO_DI[ruoli[0]] : null
+}
 
 export interface Aggregati {
   creditiSpesi: number
@@ -55,7 +68,7 @@ export interface Aggregati {
   prezzoMedioSostenibile: number | null
 }
 
-/** §6.1 + §6.3 — tutti gli aggregati globali. */
+/** Aggregati globali della rosa. */
 export function aggregati(rosa: Giocatore[], config: ConfigLega): Aggregati {
   const creditiSpesi = rosa.reduce((s, g) => s + g.prezzo, 0)
   const creditiResidui = config.creditiTotali - creditiSpesi
@@ -64,7 +77,8 @@ export function aggregati(rosa: Giocatore[], config: ConfigLega): Aggregati {
   const nPortieri = rosa.filter(isPortiere).length
   const nMovimento = nGiocatori - nPortieri
 
-  // Le carenze si calcolano per categoria, mai sul totale (§1).
+  // Le carenze si calcolano per categoria, mai sul totale: con una rosa
+  // sbilanciata verso i portieri il totale sottostima gli slot mancanti.
   const portieriMancanti = Math.max(0, config.portieriMin - nPortieri)
   const movimentoMancanti = Math.max(0, config.movimentoMin - nMovimento)
   const slotMinimiMancanti = portieriMancanti + movimentoMancanti
@@ -97,9 +111,9 @@ export function aggregati(rosa: Giocatore[], config: ConfigLega): Aggregati {
 }
 
 /**
- * §6.2 — offerta massima sostenibile per categoria.
- * Tiene da parte 1 credito per ogni slot minimo che resterà scoperto
- * DOPO questo acquisto; quali slot restano scoperti dipende dalla categoria.
+ * Offerta massima sostenibile per categoria.
+ * Tiene da parte 1 credito per ogni slot minimo che resterà scoperto DOPO
+ * questo acquisto; quali slot restano scoperti dipende dalla categoria.
  */
 export function offertaMassima(agg: Aggregati, categoria: Categoria): number {
   const slotLiberiCat =
@@ -114,83 +128,100 @@ export function offertaMassima(agg: Aggregati, categoria: Categoria): number {
   return Math.max(0, agg.creditiResidui - riserva)
 }
 
-/* ---------------- Budget per ruolo (§6.4) ---------------- */
+/* ---------------- Budget per reparto ---------------- */
 
-export type MappaRuoli<T> = Record<RuoloMantra, T>
+export type MappaReparti<T> = Record<Reparto, T>
 
-const mappaVuota = <T,>(v: T): MappaRuoli<T> =>
-  Object.fromEntries(RUOLI.map((r) => [r, v])) as MappaRuoli<T>
+const mappaVuota = <T,>(v: T): MappaReparti<T> =>
+  Object.fromEntries(REPARTI.map((r) => [r, v])) as MappaReparti<T>
 
 /**
- * Budget in crediti per ciascun ruolo, con correzione dell'arrotondamento
- * sul ruolo con percentuale più alta: Σ budgetRuolo === creditiTotali sempre.
+ * Porta la somma del piano esattamente a `totale`, scaricando la differenza
+ * sul reparto col budget più alto. Il piano ha sempre i 4 reparti.
  */
-export function budgetRuoli(piano: PianoRuolo[], config: ConfigLega): MappaRuoli<number> {
-  const out = mappaVuota(0)
-  for (const p of piano) {
-    out[p.ruolo] = Math.round((config.creditiTotali * p.percentuale) / 100)
-  }
-
-  const somma = RUOLI.reduce((s, r) => s + out[r], 0)
-  const delta = config.creditiTotali - somma
-  if (delta !== 0 && piano.length > 0) {
-    // Ruolo con percentuale più alta (a parità, il primo nell'ordine canonico).
-    let target = piano[0]
-    for (const p of piano) if (p.percentuale > target.percentuale) target = p
-    out[target.ruolo] += delta
+export function correggiSomma(piano: PianoReparto[], totale: number): PianoReparto[] {
+  const perReparto = new Map(piano.map((p) => [p.reparto, Math.max(0, Math.round(p.crediti))]))
+  const out = REPARTI.map((reparto) => ({
+    reparto,
+    crediti: perReparto.get(reparto) ?? 0,
+  }))
+  const somma = out.reduce((s, p) => s + p.crediti, 0)
+  const delta = totale - somma
+  if (delta !== 0) {
+    let idx = 0
+    for (let i = 1; i < out.length; i++) if (out[i].crediti > out[idx].crediti) idx = i
+    out[idx].crediti = Math.max(0, out[idx].crediti + delta)
   }
   return out
 }
 
-export interface StatoRuolo {
-  ruolo: RuoloMantra
+/** Riscala il piano in proporzione perché sommi esattamente ai crediti totali. */
+export function normalizzaPiano(piano: PianoReparto[], creditiTotali: number): PianoReparto[] {
+  const somma = piano.reduce((s, p) => s + p.crediti, 0)
+  if (somma <= 0) {
+    const base = Math.floor(creditiTotali / REPARTI.length)
+    return correggiSomma(
+      REPARTI.map((reparto) => ({ reparto, crediti: base })),
+      creditiTotali,
+    )
+  }
+  return correggiSomma(
+    piano.map((p) => ({ ...p, crediti: Math.round((p.crediti / somma) * creditiTotali) })),
+    creditiTotali,
+  )
+}
+
+export const sommaPiano = (piano: PianoReparto[]): number =>
+  piano.reduce((s, p) => s + p.crediti, 0)
+
+export interface StatoReparto {
+  reparto: Reparto
   budget: number
   speso: number
   residuo: number
-  /** percentuale 0..∞, già protetta dalla divisione per zero */
-  utilizzo: number
-  slotPresi: number
-  slotObiettivo: number
+  /** percentuale del budget totale, dato derivato per la sola lettura */
   percentuale: number
+  /** percentuale di budget consumata, protetta dalla divisione per zero */
+  utilizzo: number
+  giocatori: number
   sforato: boolean
 }
 
-export function statiRuolo(
+export function statiReparto(
   rosa: Giocatore[],
-  piano: PianoRuolo[],
+  piano: PianoReparto[],
   config: ConfigLega,
-): MappaRuoli<StatoRuolo> {
-  const budget = budgetRuoli(piano, config)
-  const speso = mappaVuota(0)
-  const slotPresi = mappaVuota(0)
+): MappaReparti<StatoReparto> {
+  const budget = mappaVuota(0)
+  for (const p of piano) budget[p.reparto] = p.crediti
 
+  const speso = mappaVuota(0)
+  const giocatori = mappaVuota(0)
   for (const g of rosa) {
-    // La contabilità di ruolo usa SOLO il ruolo di addebito (§2.1).
-    speso[g.ruoloAddebito] += g.prezzo
-    slotPresi[g.ruoloAddebito] += 1
+    // La contabilità usa SOLO il reparto di addebito scelto all'acquisto.
+    speso[g.repartoAddebito] += g.prezzo
+    giocatori[g.repartoAddebito] += 1
   }
 
-  const perRuolo = new Map(piano.map((p) => [p.ruolo, p]))
-  const out = {} as MappaRuoli<StatoRuolo>
-  for (const r of RUOLI) {
-    const p = perRuolo.get(r)
+  const out = {} as MappaReparti<StatoReparto>
+  for (const r of REPARTI) {
     const b = budget[r]
     out[r] = {
-      ruolo: r,
+      reparto: r,
       budget: b,
       speso: speso[r],
       residuo: b - speso[r],
-      utilizzo: b > 0 ? (speso[r] / b) * 100 : 0,
-      slotPresi: slotPresi[r],
-      slotObiettivo: p?.slotObiettivo ?? 0,
-      percentuale: p?.percentuale ?? 0,
+      percentuale:
+        config.creditiTotali > 0 ? Math.round((b / config.creditiTotali) * 100) : 0,
+      utilizzo: b > 0 ? (speso[r] / b) * 100 : speso[r] > 0 ? 100 : 0,
+      giocatori: giocatori[r],
       sforato: b - speso[r] < 0,
     }
   }
   return out
 }
 
-/** §6.6 — codifica colore dell'utilizzo di un budget di ruolo. */
+/** Codifica colore dell'utilizzo di un budget di reparto. */
 export type LivelloUtilizzo = 'ok' | 'attenzione' | 'sforato'
 
 export function livelloUtilizzo(utilizzo: number): LivelloUtilizzo {
@@ -200,86 +231,40 @@ export function livelloUtilizzo(utilizzo: number): LivelloUtilizzo {
 }
 
 /**
- * §6.5 — ribilanciamento del piano sui crediti realmente residui.
- * I ruoli "aperti" (slot presi < slot obiettivo) si spartiscono i crediti
- * residui in proporzione alle percentuali attuali; i ruoli chiusi vedono
- * il budget azzerato a quanto già speso.
+ * Ribilanciamento sui crediti realmente residui: ogni reparto si tiene quanto
+ * ha già speso e si spartisce ciò che resta in proporzione alle quote attuali.
+ * È sempre un'azione esplicita dell'utente, mai automatica.
  */
 export function ribilanciaPiano(
   rosa: Giocatore[],
-  piano: PianoRuolo[],
+  piano: PianoReparto[],
   config: ConfigLega,
-): PianoRuolo[] {
-  const stati = statiRuolo(rosa, piano, config)
+): PianoReparto[] {
+  const stati = statiReparto(rosa, piano, config)
   const agg = aggregati(rosa, config)
-  const creditiResidui = Math.max(0, agg.creditiResidui)
+  const residui = Math.max(0, agg.creditiResidui)
+  const totaleBudget = sommaPiano(piano)
 
-  const aperti = piano.filter((p) => stati[p.ruolo].slotPresi < p.slotObiettivo)
-  const totalePesi = aperti.reduce((s, p) => s + p.percentuale, 0)
-
-  const nuoviBudget = mappaVuota(0)
-  for (const p of piano) {
-    const speso = stati[p.ruolo].speso
-    const aperto = stati[p.ruolo].slotPresi < p.slotObiettivo
-    nuoviBudget[p.ruolo] =
-      aperto && totalePesi > 0
-        ? speso + Math.round((creditiResidui * p.percentuale) / totalePesi)
-        : speso
-  }
-
-  // Se nessun ruolo è aperto (o i pesi sono nulli) i crediti residui non hanno
-  // dove andare: si ripartiscono in modo uniforme, così Σ budget = creditiTotali.
-  const sommaBudget = RUOLI.reduce((s, r) => s + nuoviBudget[r], 0)
-  if (sommaBudget <= 0) {
-    return piano.map((p) => ({ ...p, percentuale: p.percentuale }))
-  }
-
-  // Nuove percentuali dai nuovi budget, con correzione dell'arrotondamento a 100.
-  const perc = mappaVuota(0)
-  for (const r of RUOLI) perc[r] = Math.round((nuoviBudget[r] / sommaBudget) * 100)
-  const sommaPerc = RUOLI.reduce((s, r) => s + perc[r], 0)
-  const deltaPerc = 100 - sommaPerc
-  if (deltaPerc !== 0) {
-    let target: RuoloMantra = RUOLI[0]
-    for (const r of RUOLI) if (perc[r] > perc[target]) target = r
-    perc[target] = Math.max(0, perc[target] + deltaPerc)
-  }
-
-  return piano.map((p) => ({ ...p, percentuale: perc[p.ruolo] }))
+  const nuovo = REPARTI.map((reparto) => {
+    const quota = totaleBudget > 0 ? stati[reparto].budget / totaleBudget : 1 / REPARTI.length
+    return { reparto, crediti: stati[reparto].speso + Math.round(residui * quota) }
+  })
+  return correggiSomma(nuovo, config.creditiTotali)
 }
 
-/** Riscala le percentuali perché sommino esattamente a 100 (§7.3). */
-export function normalizzaPiano(piano: PianoRuolo[]): PianoRuolo[] {
-  const somma = piano.reduce((s, p) => s + p.percentuale, 0)
-  if (somma <= 0) {
-    // Piano tutto a zero: ripartizione uniforme, senza produrre NaN.
-    const base = Math.floor(100 / piano.length)
-    const out = piano.map((p) => ({ ...p, percentuale: base }))
-    let resto = 100 - base * piano.length
-    for (let i = 0; resto > 0; i++, resto--) out[i % out.length].percentuale += 1
-    return out
-  }
-  const out = piano.map((p) => ({
-    ...p,
-    percentuale: Math.round((p.percentuale / somma) * 100),
-  }))
-  const delta = 100 - out.reduce((s, p) => s + p.percentuale, 0)
-  if (delta !== 0) {
-    let idx = 0
-    for (let i = 0; i < out.length; i++) if (out[i].percentuale > out[idx].percentuale) idx = i
-    out[idx].percentuale = Math.max(0, out[idx].percentuale + delta)
-  }
-  return out
+/**
+ * Adatta il piano a un nuovo monte crediti, mantenendo le proporzioni.
+ * Serve quando l'utente cambia i crediti totali in Impostazioni.
+ */
+export function adattaPiano(piano: PianoReparto[], creditiTotali: number): PianoReparto[] {
+  return normalizzaPiano(piano, creditiTotali)
 }
 
-/* ---------------- Validazione del form di acquisto (§7.2) ---------------- */
+/* ---------------- Validazione del form di acquisto ---------------- */
 
 export interface EsitoValidazione {
-  /** true se il salvataggio è consentito */
   valido: boolean
-  /** errori bloccanti */
   errori: string[]
-  /** avvisi non bloccanti */
   avvisi: string[]
   /** offerta massima applicabile alla categoria del giocatore */
   offertaMax: number
@@ -288,7 +273,7 @@ export interface EsitoValidazione {
 export interface BozzaAcquisto {
   nome: string
   ruoli: RuoloMantra[]
-  ruoloAddebito: RuoloMantra | null
+  repartoAddebito: Reparto | null
   prezzo: number | null
   idModifica?: string
 }
@@ -296,13 +281,13 @@ export interface BozzaAcquisto {
 export function validaAcquisto(
   bozza: BozzaAcquisto,
   rosa: Giocatore[],
-  piano: PianoRuolo[],
+  piano: PianoReparto[],
   config: ConfigLega,
 ): EsitoValidazione {
   // In modifica il giocatore corrente non deve contare nei vincoli.
   const rosaBase = bozza.idModifica ? rosa.filter((g) => g.id !== bozza.idModifica) : rosa
   const agg = aggregati(rosaBase, config)
-  const stati = statiRuolo(rosaBase, piano, config)
+  const stati = statiReparto(rosaBase, piano, config)
 
   const errori: string[] = []
   const avvisi: string[] = []
@@ -338,28 +323,22 @@ export function validaAcquisto(
     )
   }
 
-  // ----- avvisi (non bloccano) -----
+  // ----- avvisi (non bloccano mai l'acquisto) -----
   const nomeNorm = bozza.nome.trim().toLowerCase()
   if (nomeNorm && rosaBase.some((g) => g.nome.trim().toLowerCase() === nomeNorm)) {
     avvisi.push('Hai già un giocatore con questo nome in rosa')
   }
 
-  if (bozza.ruoloAddebito && prezzo !== null && Number.isFinite(prezzo) && prezzo > 0) {
-    const st = stati[bozza.ruoloAddebito]
+  if (bozza.repartoAddebito && prezzo !== null && Number.isFinite(prezzo) && prezzo > 0) {
+    const st = stati[bozza.repartoAddebito]
     const residuoDopo = st.residuo - prezzo
     if (residuoDopo < 0) {
       avvisi.push(
-        `Sfori il budget di ${bozza.ruoloAddebito} di ${Math.abs(residuoDopo)} crediti`,
-      )
-    }
-    if (st.slotObiettivo > 0 && st.slotPresi >= st.slotObiettivo) {
-      avvisi.push(
-        `Hai già ${st.slotPresi}/${st.slotObiettivo} slot pianificati su ${bozza.ruoloAddebito}`,
+        `Sfori il budget ${bozza.repartoAddebito.toLowerCase()} di ${Math.abs(residuoDopo)} crediti`,
       )
     }
   }
 
-  // "Gli slot liberi di movimento sono esattamente pari ai movimento mancanti"
   if (
     agg.movimentoMancanti > 0 &&
     agg.slotDisponibili === agg.movimentoMancanti &&
@@ -372,6 +351,9 @@ export function validaAcquisto(
 
   return { valido: errori.length === 0, errori, avvisi, offertaMax }
 }
+
+/** Reparti fra cui l'utente può scegliere l'addebito, dati i ruoli selezionati. */
+export const repartiSelezionabili = repartiDeiRuoli
 
 /** Formatta un numero intero di crediti. */
 export const fmtCr = (n: number): string =>

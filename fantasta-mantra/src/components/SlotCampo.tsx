@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { REPARTO_DI, STILE_REPARTO } from '../lib/ruoli'
+import { COLORE_RUOLO } from '../lib/ruoli'
 import type { Giocatore, RuoloMantra, SlotModulo } from '../lib/tipi'
 
 interface Props {
@@ -23,9 +23,7 @@ function ruoloOccupazione(g: Giocatore, slot: SlotModulo): RuoloMantra {
 }
 
 export function SlotCampo({ slot, giocatore, copribile, evidenziato, onTap }: Props) {
-  const stile = giocatore
-    ? STILE_REPARTO[REPARTO_DI[ruoloOccupazione(giocatore, slot)]]
-    : null
+  const stile = giocatore ? COLORE_RUOLO[ruoloOccupazione(giocatore, slot)] : null
 
   return (
     <button

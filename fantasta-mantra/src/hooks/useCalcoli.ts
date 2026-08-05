@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { aggregati, offertaMassima, statiRuolo } from '../lib/calcoli'
+import { aggregati, offertaMassima, statiReparto } from '../lib/calcoli'
 import { classificaModuli } from '../lib/matching'
 import { listoneAttivo, useListoneStore } from '../store/useListoneStore'
 import { useAstaStore } from '../store/useAstaStore'
@@ -22,11 +22,11 @@ export function useOfferte() {
   )
 }
 
-export function useStatiRuolo() {
+export function useStatiReparto() {
   const rosa = useAstaStore((s) => s.rosa)
   const piano = useAstaStore((s) => s.piano)
   const config = useAstaStore((s) => s.config)
-  return useMemo(() => statiRuolo(rosa, piano, config), [rosa, piano, config])
+  return useMemo(() => statiReparto(rosa, piano, config), [rosa, piano, config])
 }
 
 export function useClassificaModuli() {

@@ -1,4 +1,5 @@
 import { fmtCr } from '../lib/calcoli'
+import { REPARTO_DI } from '../lib/ruoli'
 import type { Giocatore } from '../lib/tipi'
 import { ChipRuolo } from './ChipRuolo'
 
@@ -17,9 +18,13 @@ export function RigaGiocatore({ giocatore: g, onApriMenu }: Props) {
       <div className="min-w-0 flex-1">
         <div className="truncate font-semibold text-slate-900 dark:text-white">{g.nome}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1">
-          {/* Il ruolo di addebito è pieno, gli altri in outline (§7.4) */}
+          {/* Pieni i ruoli del reparto su cui è addebitato, in outline gli altri */}
           {g.ruoli.map((r) => (
-            <ChipRuolo key={r} ruolo={r} variante={r === g.ruoloAddebito ? 'pieno' : 'outline'} />
+            <ChipRuolo
+              key={r}
+              ruolo={r}
+              variante={REPARTO_DI[r] === g.repartoAddebito ? 'pieno' : 'outline'}
+            />
           ))}
           {g.squadraSerieA && (
             <span className="text-[11px] uppercase text-slate-500 dark:text-slate-400">

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { RuoloMantra } from '../lib/tipi'
+import type { Reparto } from '../lib/tipi'
 
 export type Tab = 'asta' | 'campo' | 'rosa' | 'budget' | 'impostazioni'
 
@@ -15,10 +15,10 @@ export interface Toast {
 
 interface StoreUi {
   tab: Tab
-  filtroRuolo: RuoloMantra | null
+  filtroReparto: Reparto | null
   toasts: Toast[]
   vaiA: (tab: Tab) => void
-  filtraRuolo: (r: RuoloMantra | null) => void
+  filtraReparto: (r: Reparto | null) => void
   mostraToast: (t: Omit<Toast, 'id' | 'durata'> & { durata?: number }) => number
   chiudiToast: (id: number) => void
 }
@@ -27,11 +27,11 @@ let contatore = 0
 
 export const useUiStore = create<StoreUi>()((set) => ({
   tab: 'asta',
-  filtroRuolo: null,
+  filtroReparto: null,
   toasts: [],
 
   vaiA: (tab) => set({ tab }),
-  filtraRuolo: (filtroRuolo) => set({ filtroRuolo }),
+  filtraReparto: (filtroReparto) => set({ filtroReparto }),
 
   mostraToast: ({ durata = 4000, ...t }) => {
     const id = ++contatore

@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Delete, TriangleAlert, X } from 'lucide-react'
-import { aggregati, fmtCr, validaAcquisto } from '../lib/calcoli'
+import {
+  aggregati,
+  fmtCr,
+  repartiSelezionabili,
+  statiReparto,
+  validaAcquisto,
+} from '../lib/calcoli'
 import { moduliMigliorati } from '../lib/matching'
-import { REPARTI, RUOLI_PER_REPARTO } from '../lib/ruoli'
-import type { RuoloMantra, VoceListone } from '../lib/tipi'
+import { COLORE_REPARTO, REPARTI, REPARTO_DI, RUOLI_PER_REPARTO } from '../lib/ruoli'
+import type { Reparto, RuoloMantra, VoceListone } from '../lib/tipi'
 import { ChipRuoloToggle } from './ChipRuolo'
 import { AutocompleteGiocatore } from './AutocompleteGiocatore'
 import { useAstaStore } from '../store/useAstaStore'
@@ -16,7 +22,17 @@ interface Props {
   idModifica?: string | null
 }
 
-const TASTI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫']
+// 'Canc' e non 'C': accanto ai chip dei ruoli una C isolata si confonde
+// col centrocampista.
+/** Sigle brevi: la colonna a sinistra dei chip è stretta. */
+const SIGLA_REPARTO: Record<Reparto, string> = {
+  Porta: 'POR',
+  Difesa: 'DIF',
+  Centrocampo: 'CEN',
+  Attacco: 'ATT',
+}
+
+const TASTI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Canc', '0', '⌫']
 
 export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
   const rosa = useAstaStore((s) => s.rosa)
@@ -30,7 +46,7 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
   const [nome, setNome] = useState('')
   const [squadra, setSquadra] = useState('')
   const [ruoli, setRuoli] = useState<RuoloMantra[]>([])
-  const [ruoloAddebito, setRuoloAddebito] = useState<RuoloMantra | null>(null)
+  const [repartoAddebito, setRepartoAddebito] = useState<Reparto | null>(null)
   const [prezzoTesto, setPrezzoTesto] = useState('')
   const [quotaRif, setQuotaRif] = useState<number | null>(null)
   const [confermaDuplicato, setConfermaDuplicato] = useState(false)
@@ -49,14 +65,14 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
       setNome(g.nome)
       setSquadra(g.squadraSerieA ?? '')
       setRuoli(g.ruoli)
-      setRuoloAddebito(g.ruoloAddebito)
+      setRepartoAddebito(g.repartoAddebito)
       setPrezzoTesto(String(g.prezzo))
       setQuotaRif(null)
     } else {
       setNome('')
       setSquadra('')
       setRuoli([])
-      setRuoloAddebito(null)
+      setRepartoAddebito(null)
       setPrezzoTesto('')
       setQuotaRif(null)
       window.setTimeout(() => refNome.current?.focus(), 80)
@@ -76,16 +92,23 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
   const esito = useMemo(
     () =>
       validaAcquisto(
-        { nome, ruoli, ruoloAddebito, prezzo, idModifica: idModifica ?? undefined },
+        { nome, ruoli, repartoAddebito, prezzo, idModifica: idModifica ?? undefined },
         rosa,
         piano,
         config,
       ),
-    [nome, ruoli, ruoloAddebito, prezzo, idModifica, rosa, piano, config],
+    [nome, ruoli, repartoAddebito, prezzo, idModifica, rosa, piano, config],
   )
 
   const porBloccato = agg.slotPortieriLiberi <= 0 && !ruoli.includes('Por')
   const rosaPiena = agg.nGiocatori >= config.rosaMax
+
+  // Un C;T tocca due reparti: la scelta dell'addebito la fa l'utente.
+  const repartiAmmessi = useMemo(() => repartiSelezionabili(ruoli), [ruoli])
+  const stati = useMemo(
+    () => statiReparto(rosaBase, piano, config),
+    [rosaBase, piano, config],
+  )
 
   const copertura = useMemo(
     () => (ruoli.length > 0 ? moduliMigliorati(rosaBase, ruoli) : 0),
@@ -94,12 +117,14 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
 
   const toggleRuolo = (r: RuoloMantra) => {
     setRuoli((prec) => {
-      const presente = prec.includes(r)
-      const nuovi = presente ? prec.filter((x) => x !== r) : [...prec, r]
-      setRuoloAddebito((add) => {
+      const nuovi = prec.includes(r) ? prec.filter((x) => x !== r) : [...prec, r]
+      setRepartoAddebito((att) => {
         if (nuovi.length === 0) return null
-        if (add && nuovi.includes(add)) return add
-        return nuovi[0]
+        const ammessi = repartiSelezionabili(nuovi)
+        // Se la scelta dell'utente è ancora possibile non gliela si cambia
+        // sotto le dita; altrimenti si propone il reparto del primo ruolo.
+        if (att && ammessi.includes(att)) return att
+        return REPARTO_DI[nuovi[0]]
       })
       return nuovi
     })
@@ -110,7 +135,7 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
     setNome(v.nome)
     setSquadra(v.squadra ?? '')
     setRuoli(v.ruoli)
-    setRuoloAddebito(v.ruoli[0] ?? null)
+    setRepartoAddebito(v.ruoli.length > 0 ? REPARTO_DI[v.ruoli[0]] : null)
     setQuotaRif(v.quotaMantra ?? null)
     // Dal nome direttamente al prezzo: tre gesti in tutto.
     window.setTimeout(() => refPrezzo.current?.focus(), 60)
@@ -118,7 +143,7 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
 
   const premiTasto = (t: string) => {
     setConfermaDuplicato(false)
-    if (t === 'C') return setPrezzoTesto('')
+    if (t === 'Canc') return setPrezzoTesto('')
     if (t === '⌫') return setPrezzoTesto((p) => p.slice(0, -1))
     setPrezzoTesto((p) => {
       const nuovo = (p + t).replace(/^0+/, '')
@@ -135,7 +160,7 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
   )
 
   const salva = () => {
-    if (!esito.valido || prezzo === null || !ruoloAddebito) return
+    if (!esito.valido || prezzo === null || !repartoAddebito) return
     if (duplicato && !confermaDuplicato) {
       setConfermaDuplicato(true)
       return
@@ -144,7 +169,7 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
       nome,
       squadraSerieA: squadra,
       ruoli,
-      ruoloAddebito,
+      repartoAddebito,
       prezzo,
     }
     if (idModifica) {
@@ -234,8 +259,8 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
             <div className="space-y-1.5">
               {REPARTI.map((reparto) => (
                 <div key={reparto} className="flex items-center gap-1.5">
-                  <span className="w-14 shrink-0 text-[10px] font-semibold uppercase text-slate-400">
-                    {reparto.slice(0, 5)}
+                  <span className="w-9 shrink-0 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    {SIGLA_REPARTO[reparto]}
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {RUOLI_PER_REPARTO[reparto].map((r) => (
@@ -269,31 +294,37 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
             )}
           </div>
 
-          {/* 3. Ruolo di addebito */}
-          {ruoli.length > 1 && (
+          {/* 3. Reparto di addebito: si chiede solo quando c'è una scelta */}
+          {repartiAmmessi.length > 1 && (
             <div>
               <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Su quale budget lo addebito?
+                Da quale budget scalo i crediti?
               </label>
               <div className="flex gap-1.5 rounded-xl bg-slate-200 p-1 dark:bg-app-card">
-                {ruoli.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setRuoloAddebito(r)}
-                    className={`h-10 flex-1 rounded-lg text-sm font-bold transition-colors ${
-                      ruoloAddebito === r
-                        ? 'bg-white text-slate-900 shadow dark:bg-app-card2 dark:text-white'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
+                {repartiAmmessi.map((rep) => {
+                  const st = stati[rep]
+                  const scelto = repartoAddebito === rep
+                  return (
+                    <button
+                      key={rep}
+                      type="button"
+                      onClick={() => setRepartoAddebito(rep)}
+                      className={`h-12 flex-1 rounded-lg px-1 text-sm font-bold transition-colors ${
+                        scelto
+                          ? 'bg-white shadow dark:bg-app-card2'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      <span className={scelto ? COLORE_REPARTO[rep].testo : undefined}>
+                        {rep}
+                      </span>
+                      <span className="tnum block text-[10px] font-semibold opacity-70">
+                        {fmtCr(st.residuo)} cr
+                      </span>
+                    </button>
+                  )
+                })}
               </div>
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                Gli altri ruoli restano come tag e non consumano budget.
-              </p>
             </div>
           )}
 
@@ -328,7 +359,9 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
                   key={t}
                   type="button"
                   onClick={() => premiTasto(t)}
-                  className="flex h-12 items-center justify-center rounded-xl bg-white text-xl font-bold text-slate-800 shadow-sm ring-1 ring-slate-200 active:scale-95 active:bg-slate-100 dark:bg-app-card dark:text-slate-100 dark:ring-app-border"
+                  className={`flex h-12 items-center justify-center rounded-xl bg-white font-bold text-slate-800 shadow-sm ring-1 ring-slate-200 active:scale-95 active:bg-slate-100 dark:bg-app-card dark:text-slate-100 dark:ring-app-border ${
+                    t === 'Canc' ? 'text-sm' : 'text-xl'
+                  }`}
                 >
                   {t === '⌫' ? <Delete size={20} /> : t}
                 </button>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Pencil, Trash2, X } from 'lucide-react'
 import { fmtCr } from '../lib/calcoli'
-import { REPARTI, REPARTO_DI } from '../lib/ruoli'
+import { REPARTI } from '../lib/ruoli'
 import type { Giocatore, Reparto } from '../lib/tipi'
 import { RigaGiocatore } from '../components/RigaGiocatore'
 import { SheetAcquisto } from '../components/SheetAcquisto'
@@ -21,8 +21,8 @@ export function Rosa() {
   const rosa = useAstaStore((s) => s.rosa)
   const config = useAstaStore((s) => s.config)
   const eliminaGiocatore = useAstaStore((s) => s.eliminaGiocatore)
-  const filtroRuolo = useUiStore((s) => s.filtroRuolo)
-  const filtraRuolo = useUiStore((s) => s.filtraRuolo)
+  const filtroReparto = useUiStore((s) => s.filtroReparto)
+  const filtraReparto = useUiStore((s) => s.filtraReparto)
   const mostraToast = useUiStore((s) => s.mostraToast)
   const agg = useAggregati()
 
@@ -31,15 +31,15 @@ export function Rosa() {
   const [idModifica, setIdModifica] = useState<string | null>(null)
 
   const filtrata = useMemo(
-    () => (filtroRuolo ? rosa.filter((g) => g.ruoli.includes(filtroRuolo)) : rosa),
-    [rosa, filtroRuolo],
+    () => (filtroReparto ? rosa.filter((g) => g.repartoAddebito === filtroReparto) : rosa),
+    [rosa, filtroReparto],
   )
 
   const gruppi = useMemo(() => {
     if (ordinamento !== 'reparto') return null
     const out = new Map<Reparto, Giocatore[]>()
     for (const reparto of REPARTI) out.set(reparto, [])
-    for (const g of filtrata) out.get(REPARTO_DI[g.ruoloAddebito])!.push(g)
+    for (const g of filtrata) out.get(g.repartoAddebito)!.push(g)
     for (const lista of out.values()) lista.sort((a, b) => b.prezzo - a.prezzo)
     return out
   }, [filtrata, ordinamento])
@@ -78,20 +78,20 @@ export function Rosa() {
         </div>
       </div>
 
-      {filtroRuolo && (
+      {filtroReparto && (
         <button
           type="button"
-          onClick={() => filtraRuolo(null)}
+          onClick={() => filtraReparto(null)}
           className="flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1.5 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-500/40 dark:text-emerald-300"
         >
-          Filtro: {filtroRuolo}
+          Filtro: {filtroReparto}
           <X size={14} />
         </button>
       )}
 
       {filtrata.length === 0 ? (
         <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-          {rosa.length === 0 ? 'Nessun giocatore in rosa.' : 'Nessun giocatore con questo ruolo.'}
+          {rosa.length === 0 ? 'Nessun giocatore in rosa.' : 'Nessun giocatore in questo reparto.'}
         </p>
       ) : gruppi ? (
         REPARTI.map((reparto) => {

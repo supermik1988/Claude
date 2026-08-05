@@ -1,4 +1,5 @@
 import { MODULI, getModulo, lineaDiSlot } from './moduli'
+import { REPARTO_DI } from './ruoli'
 import type { Giocatore, Modulo, SlotModulo } from './tipi'
 
 /**
@@ -194,7 +195,7 @@ export function moduliMigliorati(rosa: Giocatore[], ruoli: Giocatore['ruoli']): 
     id: '__bozza__',
     nome: '',
     ruoli,
-    ruoloAddebito: ruoli[0],
+    repartoAddebito: REPARTO_DI[ruoli[0]],
     prezzo: 0,
     timestamp: 0,
   }

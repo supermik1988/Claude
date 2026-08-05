@@ -12,7 +12,8 @@ export type RuoloMantra =
   | 'A'
   | 'Pc'
 
-export type Reparto = 'Portieri' | 'Difesa' | 'Centrocampo' | 'Trequarti' | 'Attacco'
+/** I quattro reparti su cui si pianifica e si consuma il budget. */
+export type Reparto = 'Porta' | 'Difesa' | 'Centrocampo' | 'Attacco'
 
 export type Categoria = 'portiere' | 'movimento'
 
@@ -21,7 +22,8 @@ export interface Giocatore {
   nome: string
   squadraSerieA?: string
   ruoli: RuoloMantra[]
-  ruoloAddebito: RuoloMantra
+  /** reparto su cui pesa economicamente l'acquisto: lo sceglie l'utente */
+  repartoAddebito: Reparto
   prezzo: number
   timestamp: number
 }
@@ -37,10 +39,14 @@ export interface ConfigLega {
   numeroSquadre: number
 }
 
-export interface PianoRuolo {
-  ruolo: RuoloMantra
-  percentuale: number
-  slotObiettivo: number
+/**
+ * Il budget si pianifica in crediti, non in percentuale: durante l'asta si
+ * ragiona in crediti, e la percentuale resta un dato derivato mostrato a lato.
+ * Vincolo: la somma dei quattro reparti è sempre `config.creditiTotali`.
+ */
+export interface PianoReparto {
+  reparto: Reparto
+  crediti: number
 }
 
 export interface SlotModulo {
@@ -59,7 +65,7 @@ export interface Modulo {
 
 export interface StatoApp {
   config: ConfigLega
-  piano: PianoRuolo[]
+  piano: PianoReparto[]
   rosa: Giocatore[]
   astaAvviata: boolean
   moduloAttivo: string

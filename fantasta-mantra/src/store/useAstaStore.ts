@@ -1,16 +1,23 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { CONFIG_DEFAULT, PIANO_DEFAULT } from '../lib/calcoli'
+import { CONFIG_DEFAULT, PIANO_DEFAULT, adattaPiano } from '../lib/calcoli'
 import { MODULO_DEFAULT, getModulo } from '../lib/moduli'
 import { compatibile, matchingMassimo, riposiziona } from '../lib/matching'
 import { CHIAVE_STATO, leggiStato, nuovoId } from '../lib/storage'
-import type { ConfigLega, Giocatore, PianoRuolo, RuoloMantra, StatoApp } from '../lib/tipi'
+import type {
+  ConfigLega,
+  Giocatore,
+  PianoReparto,
+  Reparto,
+  RuoloMantra,
+  StatoApp,
+} from '../lib/tipi'
 
 export interface DatiAcquisto {
   nome: string
   squadraSerieA?: string
   ruoli: RuoloMantra[]
-  ruoloAddebito: RuoloMantra
+  repartoAddebito: Reparto
   prezzo: number
 }
 
@@ -21,7 +28,7 @@ interface AzioniAsta {
   annullaUltimo: () => Giocatore | null
 
   setConfig: (config: ConfigLega) => void
-  setPiano: (piano: PianoRuolo[]) => void
+  setPiano: (piano: PianoReparto[]) => void
 
   cambiaModulo: (moduloId: string) => { inPanchina: Giocatore[] }
   assegnaSlot: (slotId: string, giocatoreId: string | null) => void
@@ -74,7 +81,7 @@ export const useAstaStore = create<StoreAsta>()(
           nome: dati.nome.trim(),
           squadraSerieA: dati.squadraSerieA?.trim() || undefined,
           ruoli: [...dati.ruoli],
-          ruoloAddebito: dati.ruoloAddebito,
+          repartoAddebito: dati.repartoAddebito,
           prezzo: Math.round(dati.prezzo),
           timestamp: Date.now(),
         }
@@ -92,7 +99,7 @@ export const useAstaStore = create<StoreAsta>()(
                   nome: dati.nome.trim(),
                   squadraSerieA: dati.squadraSerieA?.trim() || undefined,
                   ruoli: [...dati.ruoli],
-                  ruoloAddebito: dati.ruoloAddebito,
+                  repartoAddebito: dati.repartoAddebito,
                   prezzo: Math.round(dati.prezzo),
                 }
               : g,
@@ -127,7 +134,16 @@ export const useAstaStore = create<StoreAsta>()(
         return ultimo
       },
 
-      setConfig: (config) => set({ config }),
+      setConfig: (config) =>
+        set((s) => ({
+          config,
+          // Il piano è in crediti: se cambia il monte crediti va riscalato,
+          // altrimenti la somma dei reparti non tornerebbe più.
+          piano:
+            config.creditiTotali === s.config.creditiTotali
+              ? s.piano
+              : adattaPiano(s.piano, config.creditiTotali),
+        })),
       setPiano: (piano) => set({ piano }),
 
       cambiaModulo: (moduloId) => {
@@ -191,6 +207,10 @@ export const useAstaStore = create<StoreAsta>()(
     }),
     {
       name: CHIAVE_STATO,
+      // Da non alzare: senza una funzione `migrate` un cambio di versione fa
+      // scartare a Zustand lo stato salvato, cioè la rosa dell'utente. Le
+      // conversioni di formato le fa `leggiStato` dentro `merge`, che gira
+      // a ogni caricamento e regge sia il formato vecchio sia quello nuovo.
       version: 1,
       partialize: (s) => ({
         config: s.config,

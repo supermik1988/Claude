@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Plus, TriangleAlert } from 'lucide-react'
 import { CardCrediti } from '../components/CardCrediti'
-import { GrigliaRuoli } from '../components/GrigliaRuoli'
+import { GrigliaReparti } from '../components/GrigliaReparti'
 import { SheetAcquisto } from '../components/SheetAcquisto'
 import { riepilogoScoperti } from '../lib/matching'
 import { useAggregati, useClassificaModuli } from '../hooks/useCalcoli'
@@ -31,7 +31,7 @@ export function Asta() {
 
       <CardCrediti />
 
-      <GrigliaRuoli />
+      <GrigliaReparti />
 
       {rosa.length > 0 && migliore && (
         <button

@@ -9,7 +9,7 @@ Risponde in tempo reale alle quattro domande dell'asta:
 1. quanti crediti mi restano;
 2. **qual è la puntata massima che posso permettermi** senza compromettere la rosa minima;
 3. quanti giocatori (e quanti portieri) mi mancano;
-4. quanto budget resta su ciascuno dei 12 ruoli Mantra.
+4. quanto budget resta su ciascuno dei quattro reparti.
 
 ---
 
@@ -65,14 +65,21 @@ giocatore che stai comprando (un portiere non riduce la carenza di giocatori di 
 Quando i due valori divergono, sotto compare la riga *«su un portiere: X»*: meglio due
 numeri onesti che un numero solo, sbagliato di un credito nel momento sbagliato.
 
-### Ruolo di addebito
+### Budget per reparto, non per ruolo
 
-Un multiruolo (`Dc;B`, `Ds;E`) genera un'ambiguità: su quale budget pesa? Al momento
-dell'inserimento scegli un **ruolo di addebito** (default: il primo selezionato). Solo
-quello consuma budget; gli altri restano come tag.
+Il budget si pianifica su quattro reparti — **Porta** (Por), **Difesa** (Dd, Ds, Dc, B),
+**Centrocampo** (E, M, C) e **Attacco** (W, T, A, Pc) — direttamente **in crediti**, con
+la percentuale mostrata a lato come dato derivato. In Mantra il modulo si sceglie durante
+l'asta, quindi fissare prima quanti giocatori prendere per ogni singolo ruolo sarebbe una
+gabbia: i ruoli restano liberi e il vincolo è solo di spesa.
 
-In campo vale invece la **polivalenza reale**: un `Ds;E` addebitato su `E` resta comunque
-schierabile come `Ds`.
+Un giocatore che tocca due reparti (`C;T` → Centrocampo o Attacco, `Ds;E` → Difesa o
+Centrocampo) al momento dell'acquisto ti fa scegliere **da quale budget scalare i
+crediti**, mostrando il residuo di entrambi. Un `Dc;B` sta tutto in Difesa e non chiede
+nulla.
+
+In campo vale invece la **polivalenza reale**: un `Ds;E` addebitato al Centrocampo resta
+comunque schierabile come `Ds`. Il reparto di addebito serve solo alla contabilità.
 
 ### Il campetto
 
@@ -100,12 +107,12 @@ non lo perde, e viceversa.
 src/
   data/listone-mantra-2026-27.json   494 calciatori, valori Mantra
   lib/
-    ruoli.ts       i 12 ruoli, reparti, colori
+    ruoli.ts       i 12 ruoli, i 4 reparti, i colori
     moduli.ts      gli 11 moduli Mantra
-    calcoli.ts     formule pure: aggregati, offerta massima, budget di ruolo
+    calcoli.ts     formule pure: aggregati, offerta massima, budget di reparto
     matching.ts    matching massimo giocatori ↔ slot
     listone.ts     parsing xlsx/csv + ricerca
-    storage.ts     backup JSON, validazione difensiva dello stato
+    storage.ts     backup JSON, validazione e migrazione dello stato salvato
   store/           Zustand + persist (stato d'asta, listone, UI)
   components/      card, griglia ruoli, sheet acquisto, campetto, panchina…
   screens/         Asta · Campo · Rosa · Budget · Impostazioni

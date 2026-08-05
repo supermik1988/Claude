@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MODULI, getModulo } from './moduli'
 import { classificaModuli, compatibile, copertura, riposiziona } from './matching'
+import { REPARTO_DI } from './ruoli'
 import type { Giocatore, RuoloMantra } from './tipi'
 
 let seq = 0
@@ -8,7 +9,7 @@ const g = (nome: string, ruoli: RuoloMantra[], prezzo = 10): Giocatore => ({
   id: `${nome}-${++seq}`,
   nome,
   ruoli,
-  ruoloAddebito: ruoli[0],
+  repartoAddebito: REPARTO_DI[ruoli[0]],
   prezzo,
   timestamp: seq,
 })
@@ -59,8 +60,9 @@ describe('§12.14 compatibilità giocatore ↔ slot', () => {
     expect(compatibile(g('Ala', ['W']), slotDcB)).toBe(false)
   })
 
-  it('la compatibilità usa tutti i ruoli, non il ruolo di addebito', () => {
-    const p: Giocatore = { ...g('Addebitato', ['Ds', 'E']), ruoloAddebito: 'E' }
+  it('la compatibilità usa tutti i ruoli, non il reparto di addebito', () => {
+    // Addebitato al Centrocampo, ma in campo vale la polivalenza reale.
+    const p: Giocatore = { ...g('Addebitato', ['Ds', 'E']), repartoAddebito: 'Centrocampo' }
     expect(compatibile(p, slotDs)).toBe(true)
   })
 })

@@ -1,33 +1,36 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIG_DEFAULT,
-  PIANO_DEFAULT,
+  adattaPiano,
   aggregati,
-  budgetRuoli,
+  correggiSomma,
   livelloUtilizzo,
   normalizzaPiano,
   offertaMassima,
+  pianoDefault,
+  repartiSelezionabili,
   ribilanciaPiano,
-  statiRuolo,
+  sommaPiano,
+  statiReparto,
   validaAcquisto,
 } from './calcoli'
-import { RUOLI } from './ruoli'
-import type { ConfigLega, Giocatore, RuoloMantra } from './tipi'
+import { REPARTI, REPARTO_DI } from './ruoli'
+import type { ConfigLega, Giocatore, PianoReparto, Reparto, RuoloMantra } from './tipi'
 
 const config: ConfigLega = { ...CONFIG_DEFAULT }
-const piano = PIANO_DEFAULT.map((p) => ({ ...p }))
+const piano = pianoDefault(config)
 
 let seq = 0
 const g = (
   ruoli: RuoloMantra[],
   prezzo: number,
-  ruoloAddebito?: RuoloMantra,
+  repartoAddebito?: Reparto,
   nome = `Giocatore ${++seq}`,
 ): Giocatore => ({
   id: `id-${seq}`,
   nome,
   ruoli,
-  ruoloAddebito: ruoloAddebito ?? ruoli[0],
+  repartoAddebito: repartoAddebito ?? REPARTO_DI[ruoli[0]],
   prezzo,
   timestamp: seq,
 })
@@ -36,7 +39,27 @@ const nPortieri = (n: number, prezzo = 1) =>
   Array.from({ length: n }, () => g(['Por'], prezzo))
 const nMovimento = (n: number, prezzo = 1) => Array.from({ length: n }, () => g(['C'], prezzo))
 
-describe('§12.1 stato iniziale', () => {
+describe('piano di default per reparto', () => {
+  it('somma esattamente ai crediti totali', () => {
+    expect(sommaPiano(piano)).toBe(600)
+    expect(piano).toHaveLength(4)
+    expect(piano.map((p) => p.reparto)).toEqual(['Porta', 'Difesa', 'Centrocampo', 'Attacco'])
+  })
+
+  it('ripartizione di partenza: 42 / 144 / 132 / 282', () => {
+    const perReparto = Object.fromEntries(piano.map((p) => [p.reparto, p.crediti]))
+    expect(perReparto).toEqual({ Porta: 42, Difesa: 144, Centrocampo: 132, Attacco: 282 })
+  })
+
+  it('si adatta a un monte crediti diverso restando esatto', () => {
+    for (const crediti of [500, 777, 1000, 250, 333]) {
+      const p = pianoDefault({ ...config, creditiTotali: crediti })
+      expect(sommaPiano(p)).toBe(crediti)
+    }
+  })
+})
+
+describe('stato iniziale', () => {
   const a = aggregati([], config)
   it('600 crediti residui, 23 slot minimi mancanti', () => {
     expect(a.creditiResidui).toBe(600)
@@ -53,7 +76,7 @@ describe('§12.1 stato iniziale', () => {
   })
 })
 
-describe('§12.2 primo acquisto: un portiere da 30', () => {
+describe('primo acquisto: un portiere da 30', () => {
   const rosa = [g(['Por'], 30)]
   const a = aggregati(rosa, config)
   it('aggregati globali', () => {
@@ -63,16 +86,17 @@ describe('§12.2 primo acquisto: un portiere da 30', () => {
     expect(offertaMassima(a, 'movimento')).toBe(549)
     expect(offertaMassima(a, 'portiere')).toBe(549)
   })
-  it('budget di ruolo Por', () => {
-    const st = statiRuolo(rosa, piano, config)
-    expect(st.Por.budget).toBe(42)
-    expect(st.Por.speso).toBe(30)
-    expect(st.Por.residuo).toBe(12)
+  it('budget del reparto Porta', () => {
+    const st = statiReparto(rosa, piano, config)
+    expect(st.Porta.budget).toBe(42)
+    expect(st.Porta.speso).toBe(30)
+    expect(st.Porta.residuo).toBe(12)
+    expect(st.Porta.giocatori).toBe(1)
   })
 })
 
-describe('§12.3 rosa sbilanciata (test critico)', () => {
-  const rosa = nPortieri(4, 20) // 4 portieri, 80 crediti
+describe('rosa sbilanciata (test critico)', () => {
+  const rosa = nPortieri(4, 20)
   const a = aggregati(rosa, config)
   it('slotMinimiMancanti è 21, non 19', () => {
     expect(a.creditiResidui).toBe(520)
@@ -85,7 +109,7 @@ describe('§12.3 rosa sbilanciata (test critico)', () => {
   it('un quinto portiere è bloccato', () => {
     expect(offertaMassima(a, 'portiere')).toBe(0)
     const v = validaAcquisto(
-      { nome: 'Quinto', ruoli: ['Por'], ruoloAddebito: 'Por', prezzo: 1 },
+      { nome: 'Quinto', ruoli: ['Por'], repartoAddebito: 'Porta', prezzo: 1 },
       rosa,
       piano,
       config,
@@ -95,33 +119,56 @@ describe('§12.3 rosa sbilanciata (test critico)', () => {
   })
 })
 
-describe('§12.4 multiruolo: addebito su un solo ruolo', () => {
-  const rosa = [g(['Ds', 'E'], 25, 'E')]
-  const st = statiRuolo(rosa, piano, config)
-  it('spende solo sul ruolo di addebito', () => {
-    expect(st.E.speso).toBe(25)
-    expect(st.Ds.speso).toBe(0)
-    expect(st.E.slotPresi).toBe(1)
-    expect(st.Ds.slotPresi).toBe(0)
+describe('addebito su un solo reparto', () => {
+  it('un C;T addebitato ad Attacco non tocca il Centrocampo', () => {
+    const rosa = [g(['C', 'T'], 40, 'Attacco')]
+    const st = statiReparto(rosa, piano, config)
+    expect(st.Attacco.speso).toBe(40)
+    expect(st.Centrocampo.speso).toBe(0)
+    expect(st.Attacco.giocatori).toBe(1)
+    expect(st.Centrocampo.giocatori).toBe(0)
   })
-  it('conserva entrambi i ruoli sul giocatore', () => {
-    expect(rosa[0].ruoli).toEqual(['Ds', 'E'])
+
+  it("lo stesso giocatore addebitato al Centrocampo sposta l'intera spesa", () => {
+    const rosa = [g(['C', 'T'], 40, 'Centrocampo')]
+    const st = statiReparto(rosa, piano, config)
+    expect(st.Centrocampo.speso).toBe(40)
+    expect(st.Attacco.speso).toBe(0)
+  })
+
+  it('i ruoli restano entrambi sul giocatore', () => {
+    const giocatore = g(['C', 'T'], 40, 'Attacco')
+    expect(giocatore.ruoli).toEqual(['C', 'T'])
+  })
+
+  it('un Ds;E può essere addebitato a Difesa o Centrocampo', () => {
+    expect(repartiSelezionabili(['Ds', 'E'])).toEqual(['Difesa', 'Centrocampo'])
+  })
+
+  it('un Dc;B tocca un solo reparto: nessuna scelta da fare', () => {
+    expect(repartiSelezionabili(['Dc', 'B'])).toEqual(['Difesa'])
+  })
+
+  it('W e T stanno in Attacco, non in un reparto a parte', () => {
+    expect(REPARTO_DI.W).toBe('Attacco')
+    expect(REPARTO_DI.T).toBe('Attacco')
+    expect(repartiSelezionabili(['W', 'A', 'Pc', 'T'])).toEqual(['Attacco'])
   })
 })
 
-describe('§12.5 sforamento di budget', () => {
+describe('sforamento di budget', () => {
   const rosa = [g(['Por'], 40), g(['Por'], 15)]
-  const st = statiRuolo(rosa, piano, config)
-  it('residuo negativo, ruolo sforato', () => {
-    expect(st.Por.budget).toBe(42)
-    expect(st.Por.speso).toBe(55)
-    expect(st.Por.residuo).toBe(-13)
-    expect(st.Por.sforato).toBe(true)
-    expect(livelloUtilizzo(st.Por.utilizzo)).toBe('sforato')
+  const st = statiReparto(rosa, piano, config)
+  it('residuo negativo, reparto sforato', () => {
+    expect(st.Porta.budget).toBe(42)
+    expect(st.Porta.speso).toBe(55)
+    expect(st.Porta.residuo).toBe(-13)
+    expect(st.Porta.sforato).toBe(true)
+    expect(livelloUtilizzo(st.Porta.utilizzo)).toBe('sforato')
   })
   it("non blocca l'acquisto, avvisa soltanto", () => {
     const v = validaAcquisto(
-      { nome: 'Terzo', ruoli: ['Por'], ruoloAddebito: 'Por', prezzo: 10 },
+      { nome: 'Terzo', ruoli: ['Por'], repartoAddebito: 'Porta', prezzo: 10 },
       rosa,
       piano,
       config,
@@ -131,8 +178,7 @@ describe('§12.5 sforamento di budget', () => {
   })
 })
 
-describe('§12.6 blocco della puntata', () => {
-  // 2 portieri + 20 di movimento, 560 crediti spesi → 40 residui
+describe('blocco della puntata', () => {
   const rosa = [...nPortieri(2, 10), ...nMovimento(20, 27)]
   const a = aggregati(rosa, config)
   it('offerta max = crediti residui quando manca 1 solo slot', () => {
@@ -141,13 +187,17 @@ describe('§12.6 blocco della puntata', () => {
     expect(offertaMassima(a, 'movimento')).toBe(40)
   })
   it('un acquisto a 41 è bloccato, a 40 passa', () => {
-    const base = { nome: 'Tale', ruoli: ['C'] as RuoloMantra[], ruoloAddebito: 'C' as RuoloMantra }
+    const base = {
+      nome: 'Tale',
+      ruoli: ['C'] as RuoloMantra[],
+      repartoAddebito: 'Centrocampo' as Reparto,
+    }
     expect(validaAcquisto({ ...base, prezzo: 41 }, rosa, piano, config).valido).toBe(false)
     expect(validaAcquisto({ ...base, prezzo: 40 }, rosa, piano, config).valido).toBe(true)
   })
 })
 
-describe('§12.7 tetto dei giocatori di movimento', () => {
+describe('tetto dei giocatori di movimento', () => {
   const rosa = [...nMovimento(30, 5), ...nPortieri(1, 5)]
   const a = aggregati(rosa, config)
   it('nessun altro giocatore di movimento', () => {
@@ -158,7 +208,7 @@ describe('§12.7 tetto dei giocatori di movimento', () => {
     expect(a.slotPortieriLiberi).toBe(3)
     expect(offertaMassima(a, 'portiere')).toBeGreaterThan(0)
     const v = validaAcquisto(
-      { nome: 'Secondo portiere', ruoli: ['Por'], ruoloAddebito: 'Por', prezzo: 5 },
+      { nome: 'Secondo portiere', ruoli: ['Por'], repartoAddebito: 'Porta', prezzo: 5 },
       rosa,
       piano,
       config,
@@ -167,7 +217,7 @@ describe('§12.7 tetto dei giocatori di movimento', () => {
   })
 })
 
-describe('§12.8 rosa piena', () => {
+describe('rosa piena', () => {
   const rosa = [...nPortieri(4, 5), ...nMovimento(30, 5)]
   const a = aggregati(rosa, config)
   it('nessuno slot disponibile, offerta max 0', () => {
@@ -178,7 +228,7 @@ describe('§12.8 rosa piena', () => {
   })
   it('il form è bloccato', () => {
     const v = validaAcquisto(
-      { nome: 'Uno di troppo', ruoli: ['C'], ruoloAddebito: 'C', prezzo: 1 },
+      { nome: 'Uno di troppo', ruoli: ['C'], repartoAddebito: 'Centrocampo', prezzo: 1 },
       rosa,
       piano,
       config,
@@ -188,99 +238,106 @@ describe('§12.8 rosa piena', () => {
   })
 })
 
-describe('§12.9 somma dei budget di ruolo', () => {
-  const somma = (p: typeof piano, c: ConfigLega) => {
-    const b = budgetRuoli(p, c)
-    return RUOLI.reduce((s, r) => s + b[r], 0)
-  }
-  it('con il piano di default', () => {
-    expect(somma(piano, config)).toBe(600)
+describe('somma del piano sempre esatta', () => {
+  it('correggiSomma pareggia la differenza', () => {
+    const storto: PianoReparto[] = [
+      { reparto: 'Porta', crediti: 40 },
+      { reparto: 'Difesa', crediti: 140 },
+      { reparto: 'Centrocampo', crediti: 130 },
+      { reparto: 'Attacco', crediti: 280 },
+    ]
+    const corretto = correggiSomma(storto, 600)
+    expect(sommaPiano(corretto)).toBe(600)
+    // La differenza va sul reparto più capiente.
+    expect(corretto.find((p) => p.reparto === 'Attacco')!.crediti).toBe(290)
   })
-  it('con percentuali che generano arrotondamenti scomodi', () => {
-    const strano = RUOLI.map((r, i) => ({
-      ruolo: r,
-      percentuale: i === 0 ? 100 - 11 * 8 : 8,
-      slotObiettivo: 2,
-    }))
-    expect(strano.reduce((s, p) => s + p.percentuale, 0)).toBe(100)
-    expect(somma(strano, config)).toBe(600)
-    expect(somma(strano, { ...config, creditiTotali: 777 })).toBe(777)
-    expect(somma(strano, { ...config, creditiTotali: 1000 })).toBe(1000)
+
+  it('normalizzaPiano riscala in proporzione', () => {
+    const doppio: PianoReparto[] = [
+      { reparto: 'Porta', crediti: 84 },
+      { reparto: 'Difesa', crediti: 288 },
+      { reparto: 'Centrocampo', crediti: 264 },
+      { reparto: 'Attacco', crediti: 564 },
+    ]
+    const n = normalizzaPiano(doppio, 600)
+    expect(sommaPiano(n)).toBe(600)
+    expect(n.find((p) => p.reparto === 'Porta')!.crediti).toBe(42)
   })
-  it('con percentuali frazionarie normalizzate', () => {
-    const casuale = RUOLI.map((r) => ({ ruolo: r, percentuale: 100 / 12, slotObiettivo: 2 }))
-    expect(somma(normalizzaPiano(casuale), config)).toBe(600)
-    expect(normalizzaPiano(casuale).reduce((s, p) => s + p.percentuale, 0)).toBe(100)
+
+  it('un piano tutto a zero diventa una ripartizione uniforme', () => {
+    const zero = REPARTI.map((reparto) => ({ reparto, crediti: 0 }))
+    const n = normalizzaPiano(zero, 600)
+    expect(sommaPiano(n)).toBe(600)
+    for (const p of n) expect(p.crediti).toBeGreaterThan(0)
+  })
+
+  it('adattaPiano segue il cambio dei crediti totali', () => {
+    for (const crediti of [500, 750, 1000, 123]) {
+      expect(sommaPiano(adattaPiano(piano, crediti))).toBe(crediti)
+    }
   })
 })
 
-describe('§12.10 eliminazione di un giocatore', () => {
+describe('eliminazione di un giocatore', () => {
   it('gli aggregati tornano al valore precedente', () => {
     const prima = [g(['Por'], 30), g(['C'], 12)]
     const aPrima = aggregati(prima, config)
-    const stPrima = statiRuolo(prima, piano, config)
+    const stPrima = statiReparto(prima, piano, config)
 
-    const conNuovo = [...prima, g(['W'], 25, 'W')]
-    const dopo = conNuovo.filter((x) => x.ruoloAddebito !== 'W')
+    const conNuovo = [...prima, g(['W'], 25, 'Attacco')]
+    const dopo = conNuovo.filter((x) => x.repartoAddebito !== 'Attacco')
     const aDopo = aggregati(dopo, config)
-    const stDopo = statiRuolo(dopo, piano, config)
+    const stDopo = statiReparto(dopo, piano, config)
 
     expect(aDopo).toEqual(aPrima)
-    expect(stDopo.W.speso).toBe(stPrima.W.speso)
-    expect(stDopo.W.slotPresi).toBe(stPrima.W.slotPresi)
+    expect(stDopo.Attacco.speso).toBe(stPrima.Attacco.speso)
+    expect(stDopo.Attacco.giocatori).toBe(stPrima.Attacco.giocatori)
   })
 })
 
-describe('esempi numerici §6.2', () => {
-  it('2 Por + 21 Mov (minimi raggiunti), 15 crediti → 15', () => {
-    const rosa = [...nPortieri(2, 100), ...nMovimento(21, 373 / 21)]
-    // costruisco i crediti in modo esatto: 585 spesi
-    const rosaEsatta = [...nPortieri(2, 100), ...nMovimento(20, 19), g(['C'], 5)]
-    const a = aggregati(rosaEsatta, config)
-    expect(rosa.length).toBe(23)
-    expect(a.creditiResidui).toBe(15)
-    expect(a.slotMinimiMancanti).toBe(0)
-    expect(offertaMassima(a, 'movimento')).toBe(15)
-    expect(a.prezzoMedioSostenibile).toBeNull()
-  })
-})
-
-describe('§6.5 ribilanciamento', () => {
-  it('azzera i ruoli chiusi e ridistribuisce sui ruoli aperti', () => {
-    // Por completato (3 slot obiettivo, 3 presi), il resto vuoto.
-    const rosa = [g(['Por'], 20), g(['Por'], 15), g(['Por'], 10)]
+describe('ribilanciamento sui crediti residui', () => {
+  it('ogni reparto si tiene lo speso e la somma resta esatta', () => {
+    const rosa = [g(['Por'], 60), g(['Dc'], 40), g(['C'], 30)]
     const nuovo = ribilanciaPiano(rosa, piano, config)
-    const budget = budgetRuoli(nuovo, config)
-    expect(nuovo.reduce((s, p) => s + p.percentuale, 0)).toBe(100)
-    // Il budget dei portieri scende a quanto già speso (45), a meno
-    // dell'arrotondamento percentuale.
-    expect(budget.Por).toBeLessThan(60)
-    expect(RUOLI.reduce((s, r) => s + budget[r], 0)).toBe(600)
+    expect(sommaPiano(nuovo)).toBe(600)
+    const st = statiReparto(rosa, nuovo, config)
+    // Nessun reparto resta sotto quanto ha già speso.
+    for (const r of REPARTI) expect(st[r].budget).toBeGreaterThanOrEqual(st[r].speso)
   })
 
-  it('non produce NaN quando non ci sono ruoli aperti', () => {
-    const pianoChiuso = RUOLI.map((r) => ({ ruolo: r, percentuale: 100 / 12, slotObiettivo: 0 }))
-    const nuovo = ribilanciaPiano([g(['C'], 10)], pianoChiuso, config)
-    for (const p of nuovo) expect(Number.isFinite(p.percentuale)).toBe(true)
+  it('un reparto sforato rientra: dopo il ribilancio il budget copre lo speso', () => {
+    const rosa = [g(['Por'], 90)] // budget Porta 42 → sforato di 48
+    expect(statiReparto(rosa, piano, config).Porta.sforato).toBe(true)
+    const nuovo = ribilanciaPiano(rosa, piano, config)
+    const st = statiReparto(rosa, nuovo, config)
+    expect(st.Porta.sforato).toBe(false)
+    expect(sommaPiano(nuovo)).toBe(600)
+  })
+
+  it('non produce NaN con crediti residui negativi', () => {
+    const rosa = [g(['C'], 700)]
+    const nuovo = ribilanciaPiano(rosa, piano, config)
+    for (const p of nuovo) expect(Number.isFinite(p.crediti)).toBe(true)
+    expect(sommaPiano(nuovo)).toBe(600)
   })
 })
 
 describe('protezioni contro NaN e stati incoerenti', () => {
   it('utilizzo con budget 0 non è NaN', () => {
-    const pianoZero = RUOLI.map((r) => ({
-      ruolo: r,
-      percentuale: r === 'C' ? 100 : 0,
-      slotObiettivo: 1,
-    }))
-    const st = statiRuolo([g(['W'], 10, 'W')], pianoZero, config)
-    expect(st.W.budget).toBe(0)
-    expect(st.W.utilizzo).toBe(0)
-    expect(Number.isFinite(st.W.utilizzo)).toBe(true)
+    const pianoZero: PianoReparto[] = [
+      { reparto: 'Porta', crediti: 0 },
+      { reparto: 'Difesa', crediti: 0 },
+      { reparto: 'Centrocampo', crediti: 600 },
+      { reparto: 'Attacco', crediti: 0 },
+    ]
+    const st = statiReparto([g(['W'], 10, 'Attacco')], pianoZero, config)
+    expect(st.Attacco.budget).toBe(0)
+    expect(Number.isFinite(st.Attacco.utilizzo)).toBe(true)
+    expect(livelloUtilizzo(st.Attacco.utilizzo)).toBe('sforato')
   })
 
   it('crediti residui negativi non rompono i calcoli', () => {
-    const rosa = [g(['C'], 700)]
-    const a = aggregati(rosa, config)
+    const a = aggregati([g(['C'], 700)], config)
     expect(a.creditiResidui).toBe(-100)
     expect(offertaMassima(a, 'movimento')).toBe(0)
   })
