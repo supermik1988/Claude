@@ -7,6 +7,7 @@ import {
   livelloUtilizzo,
   normalizzaPiano,
   offertaMassima,
+  pareggiaPiano,
   pianoDefault,
   repartiSelezionabili,
   ribilanciaPiano,
@@ -278,6 +279,125 @@ describe('somma del piano sempre esatta', () => {
   })
 })
 
+describe('pareggio del piano col pavimento dello speso', () => {
+  const spesoDa = (m: Partial<Record<Reparto, number>>) =>
+    ({ Porta: 0, Difesa: 0, Centrocampo: 0, Attacco: 0, ...m }) as Record<Reparto, number>
+
+  const perReparto = (p: PianoReparto[]) =>
+    Object.fromEntries(p.map((x) => [x.reparto, x.crediti]))
+
+  // Piano dell'esempio: 50 / 60 / 110 / 380
+  const mio: PianoReparto[] = [
+    { reparto: 'Porta', crediti: 50 },
+    { reparto: 'Difesa', crediti: 60 },
+    { reparto: 'Centrocampo', crediti: 110 },
+    { reparto: 'Attacco', crediti: 380 },
+  ]
+
+  it("l'eccesso viene tolto dal reparto piu difensivo che puo darlo", () => {
+    // Speso 60 in porta, alzo il budget porta a 60 -> 610, eccedo di 10.
+    const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 60 } : p))
+    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60 }), 600, ['Porta'])
+    expect(e.nonSistemati).toBe(0)
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 60,
+      Difesa: 50, // i 10 arrivano da qui
+      Centrocampo: 110,
+      Attacco: 380,
+    })
+    expect(e.movimenti).toEqual([{ reparto: 'Difesa', delta: -10 }])
+  })
+
+  it('un reparto che ha gia speso tutto viene saltato', () => {
+    const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 60 } : p))
+    // In difesa ho gia speso i 60 di budget: non puo dare nulla.
+    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60, Difesa: 60 }), 600, ['Porta'])
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 60,
+      Difesa: 60, // intoccabile
+      Centrocampo: 100, // paga il centrocampo
+      Attacco: 380,
+    })
+    expect(e.nonSistemati).toBe(0)
+  })
+
+  it('un reparto che puo dare solo in parte da quel che ha, poi si prosegue', () => {
+    const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 80 } : p))
+    // Eccedo di 30; la difesa ha speso 45 sui 60, quindi puo darne solo 15.
+    const e = pareggiaPiano(bozza, spesoDa({ Porta: 60, Difesa: 45 }), 600, ['Porta'])
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 80,
+      Difesa: 45,
+      Centrocampo: 95,
+      Attacco: 380,
+    })
+    expect(e.movimenti).toEqual([
+      { reparto: 'Difesa', delta: -15 },
+      { reparto: 'Centrocampo', delta: -15 },
+    ])
+  })
+
+  it('la cascata arriva fino in attacco quando serve', () => {
+    const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 150 } : p))
+    const e = pareggiaPiano(
+      bozza,
+      spesoDa({ Porta: 60, Difesa: 60, Centrocampo: 110 }),
+      600,
+      ['Porta'],
+    )
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 150,
+      Difesa: 60,
+      Centrocampo: 110,
+      Attacco: 280, // gli unici 100 disponibili
+    })
+    expect(e.nonSistemati).toBe(0)
+  })
+
+  it('non tocca mai il reparto appena modificato, se puo evitarlo', () => {
+    const bozza = mio.map((p) => (p.reparto === 'Attacco' ? { ...p, crediti: 400 } : p))
+    const e = pareggiaPiano(bozza, spesoDa({}), 600, ['Attacco'])
+    expect(perReparto(e.piano).Attacco).toBe(400)
+    // I 20 in eccesso escono dal reparto piu difensivo: la porta.
+    expect(perReparto(e.piano).Porta).toBe(30)
+  })
+
+  it('segnala i crediti che non e possibile sistemare', () => {
+    // Ho gia speso 620 in totale: nessun pareggio e possibile.
+    const bozza: PianoReparto[] = [
+      { reparto: 'Porta', crediti: 100 },
+      { reparto: 'Difesa', crediti: 200 },
+      { reparto: 'Centrocampo', crediti: 150 },
+      { reparto: 'Attacco', crediti: 170 },
+    ]
+    const e = pareggiaPiano(
+      bozza,
+      spesoDa({ Porta: 100, Difesa: 200, Centrocampo: 150, Attacco: 170 }),
+      600,
+      [],
+    )
+    expect(e.nonSistemati).toBe(20)
+    expect(sommaPiano(e.piano)).toBe(620) // resta lo sforamento, ma e dichiarato
+  })
+
+  it('quando invece mancano crediti li assegna al reparto piu offensivo', () => {
+    const bozza = mio.map((p) => (p.reparto === 'Porta' ? { ...p, crediti: 20 } : p))
+    const e = pareggiaPiano(bozza, spesoDa({}), 600, ['Porta'])
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 20,
+      Difesa: 60,
+      Centrocampo: 110,
+      Attacco: 410,
+    })
+  })
+
+  it('un piano gia in pari resta identico', () => {
+    const e = pareggiaPiano(mio, spesoDa({}), 600, [])
+    expect(perReparto(e.piano)).toEqual(perReparto(mio))
+    expect(e.movimenti).toEqual([])
+  })
+})
+
 describe('eliminazione di un giocatore', () => {
   it('gli aggregati tornano al valore precedente', () => {
     const prima = [g(['Por'], 30), g(['C'], 12)]
@@ -314,11 +434,18 @@ describe('ribilanciamento sui crediti residui', () => {
     expect(sommaPiano(nuovo)).toBe(600)
   })
 
-  it('non produce NaN con crediti residui negativi', () => {
+  it('con crediti residui negativi non mente su quanto è già impegnato', () => {
+    // 700 spesi su 600 crediti: stato raggiungibile solo abbassando i crediti
+    // totali a posteriori o importando un backup incoerente.
     const rosa = [g(['C'], 700)]
     const nuovo = ribilanciaPiano(rosa, piano, config)
     for (const p of nuovo) expect(Number.isFinite(p.crediti)).toBe(true)
-    expect(sommaPiano(nuovo)).toBe(600)
+
+    const st = statiReparto(rosa, nuovo, config)
+    // Nessun reparto scende sotto il proprio speso: il budget del centrocampo
+    // resta 700 e la somma lo dichiara, invece di far tornare i conti a 600.
+    for (const r of REPARTI) expect(st[r].budget).toBeGreaterThanOrEqual(st[r].speso)
+    expect(sommaPiano(nuovo)).toBe(700)
   })
 })
 

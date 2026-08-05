@@ -81,6 +81,23 @@ nulla.
 In campo vale invece la **polivalenza reale**: un `Ds;E` addebitato al Centrocampo resta
 comunque schierabile come `Ds`. Il reparto di addebito serve solo alla contabilità.
 
+### Pareggiare il budget a asta iniziata
+
+Quando i quattro reparti non sommano più al monte crediti — tipicamente perché hai sforato
+da qualche parte e stai riallineando il piano — il pulsante **Pareggia** sistema la
+differenza spostandola fra i reparti, con una regola sola: *nessun reparto può scendere
+sotto quanto ci ha già speso*. Quei giocatori sono comprati e quel budget è impegnato.
+
+I crediti si prendono partendo dal **reparto più difensivo** che può ancora darli: se la
+difesa ha già speso tutto si passa al centrocampo, e così via fino all'attacco. Il reparto
+che hai appena modificato a mano viene intaccato per ultimo, per non disfare la cifra che
+hai scritto. Se il pareggio non è possibile — perché in totale hai già speso più del monte
+crediti — l'app te lo dice invece di far tornare i conti barando.
+
+Nell'esempio: piano 50 / 60 / 110 / 380 con 60 crediti spesi in porta. Porti la porta a 60,
+il totale va a 610, e i 10 in eccesso escono dalla difesa (che diventa 50). Se però anche la
+difesa avesse già speso i suoi 60, resterebbe intatta e a pagare sarebbe il centrocampo.
+
 ### Il campetto
 
 Gli 11 moduli Mantra ufficiali, con copertura calcolata tramite **matching massimo

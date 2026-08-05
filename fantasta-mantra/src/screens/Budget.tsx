@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, RotateCcw, Scale, Wand2 } from 'lucide-react'
-import { fmtCr, normalizzaPiano, pianoDefault, ribilanciaPiano, sommaPiano } from '../lib/calcoli'
+import { fmtCr, pareggiaPiano, pianoDefault, ribilanciaPiano, sommaPiano } from '../lib/calcoli'
 import { REPARTI } from '../lib/ruoli'
 import type { PianoReparto, Reparto } from '../lib/tipi'
 import { RigaBudget } from '../components/RigaBudget'
@@ -20,8 +20,14 @@ export function Budget() {
   // sommano esattamente al monte crediti.
   const [bozza, setBozza] = useState<PianoReparto[]>(piano)
   const [confermaRibilancia, setConfermaRibilancia] = useState(false)
+  // Reparti toccati a mano, dal meno al più recente: il pareggio li intacca
+  // per ultimi, per non disfare la cifra appena scritta.
+  const [modificati, setModificati] = useState<Reparto[]>([])
 
-  useEffect(() => setBozza(piano), [piano])
+  useEffect(() => {
+    setBozza(piano)
+    setModificati([])
+  }, [piano])
 
   const somma = useMemo(() => sommaPiano(bozza), [bozza])
   const differenza = somma - config.creditiTotali
@@ -34,8 +40,31 @@ export function Budget() {
     [bozza, piano],
   )
 
-  const aggiorna = (reparto: Reparto, crediti: number) =>
+  const aggiorna = (reparto: Reparto, crediti: number) => {
     setBozza((prec) => prec.map((p) => (p.reparto === reparto ? { ...p, crediti } : p)))
+    setModificati((prec) => [...prec.filter((r) => r !== reparto), reparto])
+  }
+
+  const pareggia = () => {
+    const speso = Object.fromEntries(
+      REPARTI.map((r) => [r, stati[r].speso]),
+    ) as Record<Reparto, number>
+    const esito = pareggiaPiano(bozza, speso, config.creditiTotali, modificati)
+    setBozza(esito.piano)
+
+    if (esito.nonSistemati > 0) {
+      mostraToast({
+        testo: `Restano ${esito.nonSistemati} crediti in eccesso: gli altri reparti hanno già speso tutto e non posso portarli sotto il loro impegno.`,
+        tono: 'avviso',
+        durata: 7000,
+      })
+      return
+    }
+    const descrizione = esito.movimenti
+      .map((m) => `${m.delta > 0 ? '+' : ''}${m.delta} ${m.reparto.toLowerCase()}`)
+      .join(', ')
+    if (descrizione) mostraToast({ testo: `Pareggiato: ${descrizione}`, tono: 'ok' })
+  }
 
   const salva = () => {
     if (differenza !== 0) return
@@ -77,10 +106,10 @@ export function Budget() {
           {differenza !== 0 && (
             <button
               type="button"
-              onClick={() => setBozza((p) => normalizzaPiano(p, config.creditiTotali))}
-              className="h-9 rounded-lg bg-white px-3 text-xs font-bold text-slate-800 shadow active:scale-95 dark:bg-app-card2 dark:text-white"
+              onClick={pareggia}
+              className="h-9 shrink-0 rounded-lg bg-white px-3 text-xs font-bold text-slate-800 shadow active:scale-95 dark:bg-app-card2 dark:text-white"
             >
-              Riporta a {fmtCr(config.creditiTotali)}
+              Pareggia a {fmtCr(config.creditiTotali)}
             </button>
           )}
         </div>
@@ -89,7 +118,9 @@ export function Budget() {
       <p className="px-1 text-xs text-slate-500 dark:text-slate-400">
         Il budget si pianifica per reparto: in Mantra il modulo lo scegli durante l'asta, quindi
         i ruoli restano liberi. Un giocatore che ne tocca due (per esempio <b>C;T</b>) lo
-        addebiti al reparto che preferisci al momento dell'acquisto.
+        addebiti al reparto che preferisci al momento dell'acquisto.{' '}
+        <b>Pareggia</b> prende i crediti dal reparto più difensivo che può ancora darli, senza
+        mai scendere sotto quanto un reparto ha già speso.
       </p>
 
       <section className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-app-card dark:ring-app-border">

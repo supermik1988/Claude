@@ -155,6 +155,91 @@ export function correggiSomma(piano: PianoReparto[], totale: number): PianoRepar
   return out
 }
 
+/** I reparti dal più difensivo al più offensivo. */
+export const ORDINE_DIFENSIVO: Reparto[] = ['Porta', 'Difesa', 'Centrocampo', 'Attacco']
+
+export interface Movimento {
+  reparto: Reparto
+  /** negativo se al reparto sono stati tolti crediti */
+  delta: number
+}
+
+export interface EsitoPareggio {
+  piano: PianoReparto[]
+  movimenti: Movimento[]
+  /** crediti che non è stato possibile sistemare (0 se il pareggio è riuscito) */
+  nonSistemati: number
+}
+
+/**
+ * Pareggia il piano al monte crediti spostando i crediti fra i reparti.
+ *
+ * Regola: nessun reparto può scendere sotto quanto ci si è già speso — i
+ * giocatori sono comprati, quel budget è impegnato. Si toglie partendo dal
+ * reparto più difensivo; se quello non può dare (o può dare solo in parte) si
+ * passa al successivo. In caso di crediti da distribuire vale il contrario:
+ * si parte dal più offensivo.
+ *
+ * @param modificati reparti toccati a mano dall'utente, dal meno al più
+ *        recente: si intaccano per ultimi, per non disfare quello che ha
+ *        appena scritto.
+ */
+export function pareggiaPiano(
+  bozza: PianoReparto[],
+  speso: MappaReparti<number>,
+  creditiTotali: number,
+  modificati: Reparto[] = [],
+): EsitoPareggio {
+  const crediti = new Map<Reparto, number>(
+    REPARTI.map((r) => [
+      r,
+      Math.max(0, Math.round(bozza.find((p) => p.reparto === r)?.crediti ?? 0)),
+    ]),
+  )
+
+  const somma = REPARTI.reduce((s, r) => s + crediti.get(r)!, 0)
+  let differenza = somma - creditiTotali
+  if (differenza === 0) {
+    return { piano: pianoDa(crediti), movimenti: [], nonSistemati: 0 }
+  }
+
+  const eccesso = differenza > 0
+  const base = eccesso ? ORDINE_DIFENSIVO : [...ORDINE_DIFENSIVO].reverse()
+  const intatti = base.filter((r) => !modificati.includes(r))
+  const toccati = base
+    .filter((r) => modificati.includes(r))
+    .sort((a, b) => modificati.indexOf(a) - modificati.indexOf(b))
+  const ordine = [...intatti, ...toccati]
+
+  const movimenti: Movimento[] = []
+
+  if (eccesso) {
+    for (const r of ordine) {
+      if (differenza <= 0) break
+      const attuale = crediti.get(r)!
+      // Il pavimento è quanto si è già speso: sotto non si scende.
+      const disponibile = Math.max(0, attuale - Math.max(0, speso[r]))
+      const tolto = Math.min(disponibile, differenza)
+      if (tolto > 0) {
+        crediti.set(r, attuale - tolto)
+        differenza -= tolto
+        movimenti.push({ reparto: r, delta: -tolto })
+      }
+    }
+    return { piano: pianoDa(crediti), movimenti, nonSistemati: differenza }
+  }
+
+  // Mancano crediti: vanno tutti al primo reparto disponibile dell'ordine.
+  const destinatario = ordine[0]
+  const aggiunto = -differenza
+  crediti.set(destinatario, crediti.get(destinatario)! + aggiunto)
+  movimenti.push({ reparto: destinatario, delta: aggiunto })
+  return { piano: pianoDa(crediti), movimenti, nonSistemati: 0 }
+}
+
+const pianoDa = (crediti: Map<Reparto, number>): PianoReparto[] =>
+  REPARTI.map((reparto) => ({ reparto, crediti: crediti.get(reparto) ?? 0 }))
+
 /** Riscala il piano in proporzione perché sommi esattamente ai crediti totali. */
 export function normalizzaPiano(piano: PianoReparto[], creditiTotali: number): PianoReparto[] {
   const somma = piano.reduce((s, p) => s + p.crediti, 0)
@@ -249,7 +334,11 @@ export function ribilanciaPiano(
     const quota = totaleBudget > 0 ? stati[reparto].budget / totaleBudget : 1 / REPARTI.length
     return { reparto, crediti: stati[reparto].speso + Math.round(residui * quota) }
   })
-  return correggiSomma(nuovo, config.creditiTotali)
+  // Lo scarto di arrotondamento si sistema con la stessa regola del pareggio,
+  // così nessun reparto finisce sotto quanto ha già speso.
+  const speso = mappaVuota(0)
+  for (const r of REPARTI) speso[r] = stati[r].speso
+  return pareggiaPiano(nuovo, speso, config.creditiTotali).piano
 }
 
 /**
