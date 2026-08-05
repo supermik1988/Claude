@@ -240,6 +240,44 @@ export function pareggiaPiano(
 const pianoDa = (crediti: Map<Reparto, number>): PianoReparto[] =>
   REPARTI.map((reparto) => ({ reparto, crediti: crediti.get(reparto) ?? 0 }))
 
+/**
+ * Riequilibrio automatico dopo un acquisto che sfora il budget del reparto.
+ *
+ * Il reparto sforato vede il budget salire a quanto ha realmente speso, e la
+ * differenza viene presa dagli altri con la regola del pareggio: prima il più
+ * difensivo che può darla, mai sotto il proprio speso. Ritorna `null` se non
+ * c'è nulla da sistemare.
+ *
+ * Finché la spesa totale resta entro il monte crediti il riequilibrio riesce
+ * sempre: i crediti da recuperare non possono superare quelli non ancora
+ * impegnati dagli altri reparti.
+ */
+export function riequilibraDopoAcquisto(
+  rosa: Giocatore[],
+  piano: PianoReparto[],
+  config: ConfigLega,
+  reparto: Reparto,
+): EsitoPareggio | null {
+  const stati = statiReparto(rosa, piano, config)
+  const sforamento = -stati[reparto].residuo
+  if (sforamento <= 0) return null
+
+  const speso = mappaVuota(0)
+  for (const r of REPARTI) speso[r] = stati[r].speso
+
+  const bozza = piano.map((p) =>
+    p.reparto === reparto ? { ...p, crediti: stati[reparto].speso } : p,
+  )
+  const esito = pareggiaPiano(bozza, speso, config.creditiTotali, [reparto])
+
+  return {
+    ...esito,
+    // Il primo movimento è l'aumento del reparto sforato: senza, il riepilogo
+    // mostrato all'utente non tornerebbe.
+    movimenti: [{ reparto, delta: sforamento }, ...esito.movimenti],
+  }
+}
+
 /** Riscala il piano in proporzione perché sommi esattamente ai crediti totali. */
 export function normalizzaPiano(piano: PianoReparto[], creditiTotali: number): PianoReparto[] {
   const somma = piano.reduce((s, p) => s + p.crediti, 0)
@@ -422,8 +460,10 @@ export function validaAcquisto(
     const st = stati[bozza.repartoAddebito]
     const residuoDopo = st.residuo - prezzo
     if (residuoDopo < 0) {
+      // L'acquisto passa lo stesso: dopo il salvataggio il budget si
+      // riequilibra da solo prendendo dagli altri reparti.
       avvisi.push(
-        `Sfori il budget ${bozza.repartoAddebito.toLowerCase()} di ${Math.abs(residuoDopo)} crediti`,
+        `Sfori il budget ${bozza.repartoAddebito.toLowerCase()} di ${Math.abs(residuoDopo)} crediti: verranno presi dagli altri reparti`,
       )
     }
   }

@@ -11,6 +11,7 @@ import {
   pianoDefault,
   repartiSelezionabili,
   ribilanciaPiano,
+  riequilibraDopoAcquisto,
   sommaPiano,
   statiReparto,
   validaAcquisto,
@@ -395,6 +396,89 @@ describe('pareggio del piano col pavimento dello speso', () => {
     const e = pareggiaPiano(mio, spesoDa({}), 600, [])
     expect(perReparto(e.piano)).toEqual(perReparto(mio))
     expect(e.movimenti).toEqual([])
+  })
+})
+
+describe('riequilibrio automatico dopo un acquisto che sfora', () => {
+  const perReparto = (p: PianoReparto[]) =>
+    Object.fromEntries(p.map((x) => [x.reparto, x.crediti]))
+
+  const mio: PianoReparto[] = [
+    { reparto: 'Porta', crediti: 50 },
+    { reparto: 'Difesa', crediti: 60 },
+    { reparto: 'Centrocampo', crediti: 110 },
+    { reparto: 'Attacco', crediti: 380 },
+  ]
+
+  it('non fa nulla se il reparto e in regola', () => {
+    const rosa = [g(['Por'], 40)]
+    expect(riequilibraDopoAcquisto(rosa, mio, config, 'Porta')).toBeNull()
+  })
+
+  it('porta il reparto sforato a copertura prendendo dal piu difensivo', () => {
+    // 60 spesi in porta su 50 di budget: sfora di 10.
+    const rosa = [g(['Por'], 60)]
+    const e = riequilibraDopoAcquisto(rosa, mio, config, 'Porta')!
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 60,
+      Difesa: 50,
+      Centrocampo: 110,
+      Attacco: 380,
+    })
+    expect(sommaPiano(e.piano)).toBe(600)
+    // Il primo movimento e l'aumento del reparto sforato.
+    expect(e.movimenti[0]).toEqual({ reparto: 'Porta', delta: 10 })
+    expect(e.movimenti[1]).toEqual({ reparto: 'Difesa', delta: -10 })
+  })
+
+  it('salta i reparti che hanno gia impegnato il loro budget', () => {
+    const rosa = [g(['Por'], 60), g(['Dc'], 60)]
+    const e = riequilibraDopoAcquisto(rosa, mio, config, 'Porta')!
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 60,
+      Difesa: 60, // intoccabile: ci ha gia speso tutto
+      Centrocampo: 100,
+      Attacco: 380,
+    })
+  })
+
+  it('lo sforamento di un reparto offensivo pesca comunque dal piu difensivo', () => {
+    // 400 spesi in attacco su 380: sfora di 20.
+    const rosa = [g(['Pc'], 400)]
+    const e = riequilibraDopoAcquisto(rosa, mio, config, 'Attacco')!
+    expect(perReparto(e.piano)).toEqual({
+      Porta: 30, // i 20 escono dalla porta, il reparto piu difensivo
+      Difesa: 60,
+      Centrocampo: 110,
+      Attacco: 400,
+    })
+    expect(sommaPiano(e.piano)).toBe(600)
+  })
+
+  it('dopo il riequilibrio nessun reparto risulta piu sforato', () => {
+    const rosa = [g(['Por'], 60), g(['Dc'], 55), g(['C'], 120)]
+    let piano = mio
+    for (const reparto of ['Porta', 'Difesa', 'Centrocampo'] as Reparto[]) {
+      const e = riequilibraDopoAcquisto(rosa, piano, config, reparto)
+      if (e) piano = e.piano
+    }
+    const st = statiReparto(rosa, piano, config)
+    for (const r of REPARTI) expect(st[r].sforato).toBe(false)
+    expect(sommaPiano(piano)).toBe(600)
+  })
+
+  it('finche la spesa totale sta nei crediti il riequilibrio riesce sempre', () => {
+    // 590 spesi su 600: c'e sempre da dove prendere.
+    const rosa = [g(['Por'], 200), g(['Dc'], 200), g(['C'], 190)]
+    let piano = mio
+    for (const reparto of ['Porta', 'Difesa', 'Centrocampo'] as Reparto[]) {
+      const e = riequilibraDopoAcquisto(rosa, piano, config, reparto)
+      if (e) {
+        expect(e.nonSistemati).toBe(0)
+        piano = e.piano
+      }
+    }
+    expect(sommaPiano(piano)).toBe(600)
   })
 })
 

@@ -115,14 +115,6 @@ export function Budget() {
         </div>
       </div>
 
-      <p className="px-1 text-xs text-slate-500 dark:text-slate-400">
-        Il budget si pianifica per reparto: in Mantra il modulo lo scegli durante l'asta, quindi
-        i ruoli restano liberi. Un giocatore che ne tocca due (per esempio <b>C;T</b>) lo
-        addebiti al reparto che preferisci al momento dell'acquisto.{' '}
-        <b>Pareggia</b> prende i crediti dal reparto più difensivo che può ancora darli, senza
-        mai scendere sotto quanto un reparto ha già speso.
-      </p>
-
       <section className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-app-card dark:ring-app-border">
         {REPARTI.map((reparto) => {
           const riga = bozza.find((p) => p.reparto === reparto)

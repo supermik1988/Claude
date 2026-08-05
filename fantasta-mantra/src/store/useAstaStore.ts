@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { CONFIG_DEFAULT, PIANO_DEFAULT, adattaPiano } from '../lib/calcoli'
+import {
+  CONFIG_DEFAULT,
+  PIANO_DEFAULT,
+  adattaPiano,
+  riequilibraDopoAcquisto,
+  type EsitoPareggio,
+} from '../lib/calcoli'
 import { MODULO_DEFAULT, getModulo } from '../lib/moduli'
 import { compatibile, matchingMassimo, riposiziona } from '../lib/matching'
 import { CHIAVE_STATO, leggiStato, nuovoId } from '../lib/storage'
@@ -21,9 +27,17 @@ export interface DatiAcquisto {
   prezzo: number
 }
 
+export interface EsitoAcquisto {
+  id: string
+  /** cosa ha spostato il riequilibrio automatico, null se non è servito */
+  riequilibrio: EsitoPareggio | null
+}
+
 interface AzioniAsta {
-  aggiungiGiocatore: (dati: DatiAcquisto) => string
-  modificaGiocatore: (id: string, dati: DatiAcquisto) => void
+  aggiungiGiocatore: (dati: DatiAcquisto) => EsitoAcquisto
+  modificaGiocatore: (id: string, dati: DatiAcquisto) => EsitoPareggio | null
+  /** porta il budget di un reparto sforato a copertura, prendendo dagli altri */
+  riequilibra: (reparto: Reparto) => EsitoPareggio | null
   eliminaGiocatore: (id: string) => void
   annullaUltimo: () => Giocatore | null
 
@@ -87,10 +101,10 @@ export const useAstaStore = create<StoreAsta>()(
         }
         set((s) => ({ rosa: [...s.rosa, giocatore], astaAvviata: true }))
         get().aggiungiNomeRecente(giocatore.nome)
-        return id
+        return { id, riequilibrio: get().riequilibra(dati.repartoAddebito) }
       },
 
-      modificaGiocatore: (id, dati) =>
+      modificaGiocatore: (id, dati) => {
         set((s) => {
           const rosa = s.rosa.map((g) =>
             g.id === id
@@ -116,7 +130,23 @@ export const useAstaStore = create<StoreAsta>()(
             if (!g || !compatibile(g, slot)) schieramento[slot.id] = null
           }
           return { rosa, schieramento }
-        }),
+        })
+        return get().riequilibra(dati.repartoAddebito)
+      },
+
+      /**
+       * Riequilibrio automatico del budget dopo una spesa: se il reparto ha
+       * sforato, il suo budget sale a quanto ha davvero speso e la differenza
+       * arriva dagli altri, mai sotto il loro impegno. Ritorna cosa ha fatto,
+       * perché l'utente lo deve vedere: il piano è suo e glielo stiamo
+       * riscrivendo.
+       */
+      riequilibra: (reparto) => {
+        const s = get()
+        const esito = riequilibraDopoAcquisto(s.rosa, s.piano, s.config, reparto)
+        if (esito) set({ piano: esito.piano })
+        return esito
+      },
 
       eliminaGiocatore: (id) =>
         set((s) => {

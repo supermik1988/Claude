@@ -82,43 +82,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Slider percentuale con touch target adeguato */
-@utility range-app {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 28px;
-  background: transparent;
-
-  &::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, currentColor 25%, transparent);
-  }
-  &::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    height: 26px;
-    width: 26px;
-    margin-top: -10px;
-    border-radius: 999px;
-    background: currentColor;
-    border: 3px solid #fff;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
-  }
-  &::-moz-range-track {
-    height: 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, currentColor 25%, transparent);
-  }
-  &::-moz-range-thumb {
-    height: 22px;
-    width: 22px;
-    border-radius: 999px;
-    background: currentColor;
-    border: 3px solid #fff;
-  }
-}
-
 @keyframes sheet-up {
   from {
     transform: translateY(100%);

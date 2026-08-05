@@ -81,12 +81,22 @@ nulla.
 In campo vale invece la **polivalenza reale**: un `Ds;E` addebitato al Centrocampo resta
 comunque schierabile come `Ds`. Il reparto di addebito serve solo alla contabilità.
 
-### Pareggiare il budget a asta iniziata
+### Riequilibrio automatico
 
-Quando i quattro reparti non sommano più al monte crediti — tipicamente perché hai sforato
-da qualche parte e stai riallineando il piano — il pulsante **Pareggia** sistema la
-differenza spostandola fra i reparti, con una regola sola: *nessun reparto può scendere
-sotto quanto ci ha già speso*. Quei giocatori sono comprati e quel budget è impegnato.
+Se un acquisto sfora il budget del suo reparto, l'app **riequilibra da sola**: il budget del
+reparto sale a quanto ha realmente speso e la differenza arriva dagli altri, con la regola
+descritta sotto. Un messaggio dice sempre cosa è stato spostato (*«Budget riequilibrato:
++30 difesa, −30 porta»*): il piano è dell'utente e non gli si riscrive niente di nascosto.
+
+Il piano resta comunque modificabile a mano in qualsiasi momento, anche a riequilibrio
+avvenuto.
+
+### Pareggiare il budget a mano
+
+Quando modifichi i reparti a mano e non sommano più al monte crediti, il pulsante
+**Pareggia** sistema la differenza spostandola fra i reparti, con una regola sola: *nessun
+reparto può scendere sotto quanto ci ha già speso*. Quei giocatori sono comprati e quel
+budget è impegnato. È la stessa regola del riequilibrio automatico.
 
 I crediti si prendono partendo dal **reparto più difensivo** che può ancora darli: se la
 difesa ha già speso tutto si passa al centrocampo, e così via fino all'attacco. Il reparto
@@ -97,6 +107,10 @@ crediti — l'app te lo dice invece di far tornare i conti barando.
 Nell'esempio: piano 50 / 60 / 110 / 380 con 60 crediti spesi in porta. Porti la porta a 60,
 il totale va a 610, e i 10 in eccesso escono dalla difesa (che diventa 50). Se però anche la
 difesa avesse già speso i suoi 60, resterebbe intatta e a pagare sarebbe il centrocampo.
+
+Il cursore di ogni reparto si muove **solo per trascinamento**: un tocco sulla barra non
+sposta niente. Un `<input type="range">` salterebbe al punto toccato, e in asta basta
+sfiorarlo per stravolgere un budget senza accorgersene.
 
 ### Il campetto
 

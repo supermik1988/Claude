@@ -2,6 +2,7 @@ import { Minus, Plus } from 'lucide-react'
 import { fmtCr } from '../lib/calcoli'
 import { COLORE_REPARTO, RUOLI_PER_REPARTO } from '../lib/ruoli'
 import type { PianoReparto, Reparto } from '../lib/tipi'
+import { SliderCrediti } from './SliderCrediti'
 
 interface Props {
   riga: PianoReparto
@@ -71,15 +72,12 @@ export function RigaBudget({ riga, creditiTotali, speso, giocatori, onChange }: 
         </button>
       </div>
 
-      <input
-        type="range"
-        min={0}
+      <SliderCrediti
+        valore={Math.min(creditiTotali, riga.crediti)}
         max={creditiTotali}
-        step={1}
-        value={Math.min(creditiTotali, riga.crediti)}
-        onChange={(e) => set(Number(e.target.value))}
-        aria-label={`Slider crediti ${riga.reparto}`}
-        className={`range-app mt-1 w-full ${stile.testo}`}
+        onChange={set}
+        etichetta={`Slider crediti ${riga.reparto}`}
+        colore={stile.barra}
       />
 
       <p className="tnum text-[11px] text-slate-500 dark:text-slate-400">

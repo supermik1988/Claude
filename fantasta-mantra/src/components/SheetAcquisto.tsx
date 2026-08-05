@@ -6,6 +6,7 @@ import {
   repartiSelezionabili,
   statiReparto,
   validaAcquisto,
+  type EsitoPareggio,
 } from '../lib/calcoli'
 import { moduliMigliorati } from '../lib/matching'
 import { COLORE_REPARTO, REPARTI, REPARTO_DI, RUOLI_PER_REPARTO } from '../lib/ruoli'
@@ -22,8 +23,6 @@ interface Props {
   idModifica?: string | null
 }
 
-// 'Canc' e non 'C': accanto ai chip dei ruoli una C isolata si confonde
-// col centrocampista.
 /** Sigle brevi: la colonna a sinistra dei chip è stretta. */
 const SIGLA_REPARTO: Record<Reparto, string> = {
   Porta: 'POR',
@@ -32,6 +31,8 @@ const SIGLA_REPARTO: Record<Reparto, string> = {
   Attacco: 'ATT',
 }
 
+// 'Canc' e non 'C': accanto ai chip dei ruoli una C isolata si confonde
+// col centrocampista.
 const TASTI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Canc', '0', '⌫']
 
 export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
@@ -159,6 +160,25 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
     (e) => !e.startsWith('Inserisci') && !e.startsWith('Seleziona'),
   )
 
+  /**
+   * Il riequilibrio riscrive il piano dell'utente: va sempre dichiarato,
+   * mai fatto di nascosto.
+   */
+  const avvisaRiequilibrio = (esito: EsitoPareggio | null) => {
+    if (!esito || esito.movimenti.length === 0) return
+    const descrizione = esito.movimenti
+      .map((m) => `${m.delta > 0 ? '+' : ''}${m.delta} ${m.reparto.toLowerCase()}`)
+      .join(', ')
+    mostraToast({
+      testo:
+        esito.nonSistemati > 0
+          ? `Budget riequilibrato (${descrizione}), ma restano ${esito.nonSistemati} crediti scoperti.`
+          : `Budget riequilibrato: ${descrizione}`,
+      tono: esito.nonSistemati > 0 ? 'avviso' : 'ok',
+      durata: 6000,
+    })
+  }
+
   const salva = () => {
     if (!esito.valido || prezzo === null || !repartoAddebito) return
     if (duplicato && !confermaDuplicato) {
@@ -173,10 +193,11 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
       prezzo,
     }
     if (idModifica) {
-      modificaGiocatore(idModifica, dati)
+      const riequilibrio = modificaGiocatore(idModifica, dati)
       mostraToast({ testo: `${nome} aggiornato`, tono: 'ok' })
+      avvisaRiequilibrio(riequilibrio)
     } else {
-      aggiungiGiocatore(dati)
+      const esito = aggiungiGiocatore(dati)
       navigator.vibrate?.(20)
       mostraToast({
         testo: `${nome} — ${fmtCr(prezzo)} cr`,
@@ -188,6 +209,7 @@ export function SheetAcquisto({ aperto, onChiudi, idModifica }: Props) {
           if (rimosso) mostraToast({ testo: `${rimosso.nome} rimosso`, tono: 'avviso' })
         },
       })
+      avvisaRiequilibrio(esito.riequilibrio)
     }
     onChiudi()
   }
