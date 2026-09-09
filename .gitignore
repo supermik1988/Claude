@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Segreti e dati raccolti: MAI in git
+.env
+*.db
+*.sqlite3
+data/
+out/
+config/competitors.yaml
+
+.pytest_cache/
+.coverage
